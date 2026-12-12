@@ -1,5 +1,3 @@
-import { useState } from 'react'
-
 import {
   BrowserRouter,
   Routes,
@@ -53,9 +51,6 @@ function RootRedirect() {
 }
 
 function App() {
-  const [categories, setCategories] = useState([])
-  const [products, setProducts] = useState([])
-
   return (
     <AuthProvider>
       <BrowserRouter>
@@ -117,27 +112,9 @@ function App() {
             <Route path="/admin" element={<AdminLayout />}>
               <Route index element={<Dashboard />} />
 
-              <Route
-                path="categories"
-                element={
-                  <Categories
-                    categories={categories}
-                    setCategories={setCategories}
-                    products={products}
-                  />
-                }
-              />
+              <Route path="categories" element={<Categories />} />
 
-              <Route
-                path="products"
-                element={
-                  <Products
-                    products={products}
-                    setProducts={setProducts}
-                    categories={categories}
-                  />
-                }
-              />
+              <Route path="products" element={<Products />} />
 
               <Route path="profile" element={<AdminProfile />} />
 
