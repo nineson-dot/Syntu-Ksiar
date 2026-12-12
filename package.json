@@ -7,9 +7,12 @@
     "dev": "vite",
     "build": "vite build",
     "lint": "eslint .",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "verify:supabase": "node --env-file=.env scripts/verify-supabase.js",
+    "bootstrap:admin": "node --env-file=.env scripts/bootstrap-admin.js"
   },
   "dependencies": {
+    "@supabase/supabase-js": "^2.120.0",
     "@tailwindcss/vite": "^4.3.5",
     "daisyui": "^5.8.3",
     "lucide-react": "^1.89.0",
