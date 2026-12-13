@@ -16,6 +16,13 @@ import AdminLayout from './layouts/AdminLayout.jsx'
 import Dashboard from './pages/admin-panel/Dashboard.jsx'
 import Categories from './pages/admin-panel/Categories.jsx'
 import Products from './pages/admin-panel/Products.jsx'
+import Orders from './pages/admin-panel/Orders.jsx'
+import Customers from './pages/admin-panel/Customers.jsx'
+import DeliveryStaff from './pages/admin-panel/DeliveryStaff.jsx'
+import DeliveryAreas from './pages/admin-panel/DeliveryAreas.jsx'
+import Payments from './pages/admin-panel/Payments.jsx'
+import Reports from './pages/admin-panel/Reports.jsx'
+import Settings from './pages/admin-panel/Settings.jsx'
 import AdminLogin from './pages/admin-panel/AdminLogin.jsx'
 import AdminProfile from './pages/admin-panel/AdminProfile.jsx'
 
@@ -23,14 +30,7 @@ import Login from './pages/auth/Login.jsx'
 import Register from './pages/auth/Register.jsx'
 import Profile from './pages/auth/Profile.jsx'
 
-const modules = [
-  ['orders', 'Orders'],
-  ['customers', 'Customers'],
-  ['delivery-staff', 'Delivery Staff'],
-  ['payments', 'Payments'],
-  ['reports', 'Reports'],
-  ['settings', 'Settings'],
-]
+
 
 function RootRedirect() {
   const { loading, isAuthenticated, role } = useAuth()
@@ -116,22 +116,22 @@ function App() {
 
               <Route path="products" element={<Products />} />
 
-              <Route path="profile" element={<AdminProfile />} />
+              <Route path="orders" element={<Orders />} />
 
-              {modules.map(([path, title]) => (
-                <Route
-                  key={path}
-                  path={path}
-                  element={
-                    <div>
-                      <h1 className="text-3xl font-bold">{title}</h1>
-                      <p className="mt-3">
-                        This module will be developed next.
-                      </p>
-                    </div>
-                  }
-                />
-              ))}
+              <Route path="customers" element={<Customers />} />
+
+              <Route path="delivery-staff" element={<DeliveryStaff />} />
+
+              <Route path="delivery-areas" element={<DeliveryAreas />} />
+
+             <Route path="payments" element={<Payments />} />
+
+           <Route path="reports" element={<Reports />} />
+
+          <Route path="settings" element={<Settings />} />
+
+          <Route path="profile" element={<AdminProfile />} /> 
+          
             </Route>
           </Route>
 
