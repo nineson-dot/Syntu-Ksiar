@@ -5,12 +5,17 @@ import {
   Navigate,
 } from 'react-router-dom'
 
+// Authentication
+
 import { AuthProvider } from './context/AuthProvider.jsx'
 import { useAuth } from './hooks/useAuth.js'
+
 import {
   ProtectedRoute,
   PublicOnlyRoute,
 } from './components/auth/ProtectedRoute.jsx'
+
+// Administrator pages
 
 import AdminLayout from './layouts/AdminLayout.jsx'
 import Dashboard from './pages/admin-panel/Dashboard.jsx'
@@ -26,57 +31,281 @@ import Settings from './pages/admin-panel/Settings.jsx'
 import AdminLogin from './pages/admin-panel/AdminLogin.jsx'
 import AdminProfile from './pages/admin-panel/AdminProfile.jsx'
 
+// Customer pages
+
+import CustomerLayout from './layouts/CustomerLayout.jsx'
+import Home from './pages/customer/Home.jsx'
+import Shop from './pages/customer/Shop.jsx'
+import ProductDetails from './pages/customer/ProductDetails.jsx'
+import Wishlist from './pages/customer/Wishlist.jsx'
+import Cart from './pages/customer/Cart.jsx'
+import Addresses from './pages/customer/Addresses.jsx'
+import Checkout from './pages/customer/Checkout.jsx'
+import UPIPayment from './pages/customer/UPIPayment.jsx'
+import OrderConfirmation from './pages/customer/OrderConfirmation.jsx'
+import MyOrders from './pages/customer/MyOrders.jsx'
+import TrackOrder from './pages/customer/TrackOrder.jsx'
+import Notifications from './pages/customer/Notifications.jsx'
+import AccountSettings from './pages/customer/AccountSettings.jsx'
+
+// Customer providers
+
+import WishlistProvider from './context/WishlistProvider.jsx'
+import CartProvider from './context/CartProvider.jsx'
+
+
+// Delivery Staff Pages
+
+import DeliveryLayout from './layouts/DeliveryLayout.jsx'
+import DeliveryDashboard from './pages/delivery-staff/DeliveryDashboard.jsx'
+
+// Authentication pages
+
 import Login from './pages/auth/Login.jsx'
 import Register from './pages/auth/Register.jsx'
 import Profile from './pages/auth/Profile.jsx'
 
+// Public and Customer Storefront Layout
 
+function StorefrontLayout() {
 
-function RootRedirect() {
-  const { loading, isAuthenticated, role } = useAuth()
+  const {
+    loading,
+    isAuthenticated,
+    role,
+  } = useAuth()
 
   if (loading) {
-    return null
+
+    return (
+      <div className="min-h-screen bg-beige flex items-center justify-center">
+
+        <p
+          role="status"
+          className="text-primary-green font-medium"
+        >
+          Loading Syntu Ksiar...
+        </p>
+
+      </div>
+    )
+
   }
-  if (!isAuthenticated) {
-    return <Navigate to="/login" replace />
-  }
-  if (role === 'admin') {
+
+  // Redirect administrators to Admin Panel
+
+  if (isAuthenticated && role === 'admin') {
     return <Navigate to="/admin" replace />
   }
-  if (role === 'delivery_staff') {
+
+  // Redirect delivery staff to their portal
+
+  if (isAuthenticated && role === 'delivery_staff') {
     return <Navigate to="/delivery" replace />
   }
-  return <Navigate to="/profile" replace />
+
+  // Handle other authenticated account roles
+
+  if (isAuthenticated && role !== 'customer') {
+    return <Navigate to="/profile" replace />
+  }
+
+  // Allow guests and customers to browse the website
+
+  return (
+
+    <WishlistProvider>
+
+      <CartProvider>
+
+        <CustomerLayout />
+
+      </CartProvider>
+
+    </WishlistProvider>
+
+  )
+
 }
 
-function App() {
-  return (
-    <AuthProvider>
-      <BrowserRouter>
-        <Routes>
-          <Route path="/" element={<RootRedirect />} />
+// Main Application
 
-          {/* Public authentication routes */}
+function App() {
+
+  return (
+
+    <AuthProvider>
+
+      <BrowserRouter>
+
+        <Routes>
+
+          {/* ========================= */}
+          {/* PUBLIC AUTHENTICATION */}
+          {/* ========================= */}
+
           <Route element={<PublicOnlyRoute />}>
-            <Route path="/login" element={<Login />} />
-            <Route path="/register" element={<Register />} />
-            <Route path="/admin/login" element={<AdminLogin />} />
+
+            <Route
+              path="/login"
+              element={<Login />}
+            />
+
+            <Route
+              path="/register"
+              element={<Register />}
+            />
+
+            <Route
+              path="/admin/login"
+              element={<AdminLogin />}
+            />
+
           </Route>
 
-          {/* Protected authenticated account route */}
+          {/* ========================= */}
+          {/* AUTHENTICATED PROFILE */}
+          {/* ========================= */}
+
           <Route
             element={
               <ProtectedRoute
-                allowedRoles={['customer', 'admin', 'delivery_staff']}
+                allowedRoles={[
+                  'customer',
+                  'admin',
+                  'delivery_staff',
+                ]}
                 redirectTo="/login"
               />
             }
           >
-            <Route path="/profile" element={<Profile />} />
+
+            <Route
+              path="/profile"
+              element={<Profile />}
+            />
+
           </Route>
 
-          {/* Protected Delivery Staff route (ready for future delivery phase) */}
+          {/* ========================= */}
+          {/* PUBLIC CUSTOMER STOREFRONT */}
+          {/* ========================= */}
+
+         {/* Customer Storefront */}
+
+<Route element={<StorefrontLayout />}>
+
+  {/* Public Homepage */}
+
+  <Route
+    path="/"
+    element={<Home />}
+  />
+
+  {/* Protected Customer Pages */}
+
+  <Route
+    element={
+      <ProtectedRoute
+        allowedRoles={['customer']}
+        redirectTo="/login"
+      />
+    }
+  >
+
+    {/* Shop */}
+
+    <Route
+      path="/shop"
+      element={<Shop />}
+    />
+
+    {/* Product Details */}
+
+    <Route
+      path="/shop/:productId"
+      element={<ProductDetails />}
+    />
+
+    {/* Wishlist */}
+
+    <Route
+      path="/wishlist"
+      element={<Wishlist />}
+    />
+
+    {/* Shopping Cart */}
+
+    <Route
+      path="/cart"
+      element={<Cart />}
+    />
+
+    {/* Delivery Addresses */}
+
+    <Route
+      path="/addresses"
+      element={<Addresses />}
+    />
+
+    {/* Checkout */}
+
+    <Route
+      path="/checkout"
+      element={<Checkout />}
+    />
+
+    {/* UPI Payment */}
+
+    <Route
+      path="/checkout/payment"
+      element={<UPIPayment />}
+    />
+
+    {/* Order Confirmation */}
+
+    <Route
+      path="/order-confirmation/:orderId"
+      element={<OrderConfirmation />}
+    />
+
+    {/* My Orders */}
+
+    <Route
+      path="/my-orders"
+      element={<MyOrders />}
+    />
+
+    {/* Track Order */}
+
+    <Route
+      path="/track-order/:orderId"
+      element={<TrackOrder />}
+    />
+
+    {/* Notifications */}
+
+    <Route
+      path="/notifications"
+      element={<Notifications />}
+    />
+
+    {/* Account Settings */}
+
+    <Route
+      path="/account/settings"
+      element={<AccountSettings />}
+    />
+
+  </Route>
+
+</Route>
+        
+
+          {/* ========================= */}
+          {/* DELIVERY STAFF PORTAL */}
+          {/* ========================= */}
+
           <Route
             element={
               <ProtectedRoute
@@ -85,22 +314,59 @@ function App() {
               />
             }
           >
+
             <Route
               path="/delivery"
               element={
+
                 <div className="min-h-screen bg-beige p-8">
+
                   <h1 className="text-3xl font-bold text-primary-green">
+
                     Delivery Staff Portal
+
                   </h1>
+
                   <p className="mt-3 text-secondary-green">
-                    Delivery modules will be developed in a later phase.
+
+                    {/* Protected Delivery Staff Portal */}
+
+<Route
+  element={
+    <ProtectedRoute
+      allowedRoles={['delivery_staff']}
+      redirectTo="/login"
+    />
+  }
+>
+
+  <Route
+    path="/delivery"
+    element={<DeliveryLayout />}
+  >
+
+    <Route
+      index
+      element={<DeliveryDashboard />}
+    />
+
+  </Route>
+
+</Route>
+
                   </p>
+
                 </div>
+
               }
             />
+
           </Route>
 
-          {/* Protected Administrator Panel */}
+          {/* ========================= */}
+          {/* PROTECTED ADMIN PANEL */}
+          {/* ========================= */}
+
           <Route
             element={
               <ProtectedRoute
@@ -109,37 +375,110 @@ function App() {
               />
             }
           >
-            <Route path="/admin" element={<AdminLayout />}>
-              <Route index element={<Dashboard />} />
 
-              <Route path="categories" element={<Categories />} />
+            <Route
+              path="/admin"
+              element={<AdminLayout />}
+            >
 
-              <Route path="products" element={<Products />} />
+              {/* Administrator Dashboard */}
 
-              <Route path="orders" element={<Orders />} />
+              <Route
+                index
+                element={<Dashboard />}
+              />
 
-              <Route path="customers" element={<Customers />} />
+              {/* Categories */}
 
-              <Route path="delivery-staff" element={<DeliveryStaff />} />
+              <Route
+                path="categories"
+                element={<Categories />}
+              />
 
-              <Route path="delivery-areas" element={<DeliveryAreas />} />
+              {/* Products */}
 
-             <Route path="payments" element={<Payments />} />
+              <Route
+                path="products"
+                element={<Products />}
+              />
 
-           <Route path="reports" element={<Reports />} />
+              {/* Orders */}
 
-          <Route path="settings" element={<Settings />} />
+              <Route
+                path="orders"
+                element={<Orders />}
+              />
 
-          <Route path="profile" element={<AdminProfile />} /> 
-          
+              {/* Customers */}
+
+              <Route
+                path="customers"
+                element={<Customers />}
+              />
+
+              {/* Delivery Staff */}
+
+              <Route
+                path="delivery-staff"
+                element={<DeliveryStaff />}
+              />
+
+              {/* Delivery Areas */}
+
+              <Route
+                path="delivery-areas"
+                element={<DeliveryAreas />}
+              />
+
+              {/* Payments */}
+
+              <Route
+                path="payments"
+                element={<Payments />}
+              />
+
+              {/* Reports */}
+
+              <Route
+                path="reports"
+                element={<Reports />}
+              />
+
+              {/* Settings */}
+
+              <Route
+                path="settings"
+                element={<Settings />}
+              />
+
+              {/* Admin Profile */}
+
+              <Route
+                path="profile"
+                element={<AdminProfile />}
+              />
+
             </Route>
+
           </Route>
 
-          <Route path="*" element={<Navigate to="/" replace />} />
+          {/* ========================= */}
+          {/* INVALID ROUTES */}
+          {/* ========================= */}
+
+          <Route
+            path="*"
+            element={<Navigate to="/" replace />}
+          />
+
         </Routes>
+
       </BrowserRouter>
+
     </AuthProvider>
+
   )
+
 }
 
 export default App

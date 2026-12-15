@@ -10,7 +10,14 @@ import {
 
 import {
   loadDeliveryAreas,
+  normalizeDistrict,
+  getDeliveryZoneByDistrict,
 } from '../../data/deliveryAreas.js'
+
+import {
+  mergeCustomerDemoOrders,
+  syncCustomerDemoOrders,
+} from '../../data/adminDemoOrders.js'
 
 import {
   ShoppingBag,
@@ -29,7 +36,9 @@ import {
   Phone,
 } from 'lucide-react'
 
-// Order Status
+// =========================================
+// ORDER STATUS
+// =========================================
 
 const STATUS = {
   pending: 'Pending',
@@ -41,8 +50,6 @@ const STATUS = {
   cancelled: 'Cancelled',
 }
 
-// Order Status Flow
-
 const FLOW = [
   'pending',
   'confirmed',
@@ -52,16 +59,19 @@ const FLOW = [
   'delivered',
 ]
 
-// Payment Status
+// =========================================
+// PAYMENT STATUS
+// =========================================
 
 const PAYMENT = {
   pending: 'Pending',
   paid: 'Paid',
+  simulated_success: 'Test Payment Successful',
   failed: 'Failed',
   refunded: 'Refunded',
 }
 
-// Empty Delivery Assignment
+// Empty delivery assignment
 
 const emptyDelivery = {
   staffId: '',
@@ -71,7 +81,7 @@ const emptyDelivery = {
   instructions: '',
 }
 
-// Reusable Styles
+// Reusable styles
 
 const inputStyle =
   'w-full rounded-lg border border-light-green bg-cream px-3 py-2.5 outline-none focus:border-primary-green focus:ring-1 focus:ring-primary-green'
@@ -82,15 +92,15 @@ const primaryButton =
 const secondaryButton =
   'inline-flex items-center justify-center gap-2 rounded-lg border border-light-green px-4 py-2.5 hover:bg-beige disabled:opacity-50 disabled:cursor-not-allowed'
 
-// Currency Format
+// =========================================
+// HELPER FUNCTIONS
+// =========================================
 
 const money = (value) =>
   Number(value).toLocaleString('en-IN', {
     style: 'currency',
     currency: 'INR',
   })
-
-// Date Format
 
 const dateLabel = (value) =>
   new Date(value).toLocaleString('en-IN', {
@@ -114,14 +124,17 @@ function localDate(value) {
   ].join('-')
 }
 
-// Calculate Order Amounts
+// Calculate subtotal
 
 function subtotal(order) {
   return order.items.reduce(
-    (total, item) => total + item.price * item.quantity,
+    (total, item) =>
+      total + item.price * item.quantity,
     0
   )
 }
+
+// Calculate total amount
 
 function totalAmount(order) {
   return (
@@ -131,16 +144,24 @@ function totalAmount(order) {
   )
 }
 
-// Check Successful UPI Payment
+// Check successful UPI payment
 
 function hasPaidUPI(order) {
   return (
     order?.paymentMethod === 'UPI' &&
-    order?.paymentStatus === 'paid'
+    (
+      order?.paymentStatus === 'paid' ||
+      (
+        order.demo === true &&
+        order.paymentStatus === 'simulated_success'
+      )
+    )
   )
 }
 
-// Create Temporary Order
+// =========================================
+// TEMPORARY SAMPLE ORDER
+// =========================================
 
 function createOrder(
   number,
@@ -176,6 +197,8 @@ function createOrder(
   return {
     id: 'SK-' + number,
 
+    demo: true,
+
     customer: {
       name,
 
@@ -195,13 +218,16 @@ function createOrder(
         'Please call before delivery.',
 
       city,
+
       state,
+
       pin,
 
       country: 'India',
     },
 
     createdAt,
+
     status,
 
     paymentMethod: 'UPI',
@@ -210,11 +236,13 @@ function createOrder(
 
     transactionReference:
       paymentStatus === 'paid' ||
-      paymentStatus === 'refunded'
+      paymentStatus === 'refunded' ||
+      paymentStatus === 'simulated_success'
         ? 'DEMO-' + number
         : '',
 
     items,
+
     deliveryCharge,
 
     discount: 0,
@@ -227,8 +255,6 @@ function createOrder(
   }
 }
 
-// Only One Sample Order
-
 function initialOrders() {
   return [
     createOrder(
@@ -238,7 +264,7 @@ function initialOrders() {
       'Meghalaya',
       '793001',
       'pending',
-      'paid',
+      'simulated_success',
       [
         {
           id: 'item-1',
@@ -259,13 +285,23 @@ function initialOrders() {
   ]
 }
 
-// Status Badge
+// =========================================
+// STATUS BADGE
+// =========================================
 
-function StatusBadge({ value, payment = false }) {
+function StatusBadge({
+  value,
+  payment = false,
+}) {
   const label =
-    (payment ? PAYMENT : STATUS)[value] || value
+    (payment ? PAYMENT : STATUS)[value] ||
+    value
 
-  const style = ['delivered', 'paid'].includes(value)
+  const style = [
+    'delivered',
+    'paid',
+    'simulated_success',
+  ].includes(value)
     ? 'bg-green-100 text-green-800'
     : ['cancelled', 'failed'].includes(value)
       ? 'bg-red-100 text-red-800'
@@ -284,7 +320,9 @@ function StatusBadge({ value, payment = false }) {
   )
 }
 
-// Reusable Form Field
+// =========================================
+// REUSABLE FORM FIELD
+// =========================================
 
 function Field({ label, id, children }) {
   return (
@@ -301,7 +339,9 @@ function Field({ label, id, children }) {
   )
 }
 
-// Reusable Modal
+// =========================================
+// REUSABLE MODAL
+// =========================================
 
 function Modal({
   title,
@@ -360,12 +400,15 @@ function Modal({
       <div className="space-y-5 p-5 sm:p-6">
         {children}
       </div>
+
     </dialog>,
     document.body
   )
 }
 
-// Ordered Products
+// =========================================
+// ORDERED PRODUCTS
+// =========================================
 
 function OrderItems({ order }) {
   return (
@@ -376,14 +419,22 @@ function OrderItems({ order }) {
         <thead className="bg-light-green">
           <tr>
             <th className="p-3">Product</th>
-            <th className="p-3 text-right">Qty</th>
-            <th className="p-3 text-right">Unit Price</th>
-            <th className="p-3 text-right">Total</th>
+
+            <th className="p-3 text-right">
+              Qty
+            </th>
+
+            <th className="p-3 text-right">
+              Unit Price
+            </th>
+
+            <th className="p-3 text-right">
+              Total
+            </th>
           </tr>
         </thead>
 
         <tbody>
-
           {order.items.map((item) => (
             <tr
               key={item.id}
@@ -391,6 +442,7 @@ function OrderItems({ order }) {
             >
 
               <td className="p-3 font-medium">
+
                 <div className="flex items-center gap-2">
 
                   {item.image ? (
@@ -408,6 +460,7 @@ function OrderItems({ order }) {
                   <span>{item.name}</span>
 
                 </div>
+
               </td>
 
               <td className="p-3 text-right">
@@ -424,14 +477,17 @@ function OrderItems({ order }) {
 
             </tr>
           ))}
-
         </tbody>
+
       </table>
+
     </div>
   )
 }
 
-// Order Amount Summary
+// =========================================
+// ORDER TOTALS
+// =========================================
 
 function OrderTotals({ order }) {
   return (
@@ -461,12 +517,16 @@ function OrderTotals({ order }) {
   )
 }
 
-// Customer Address
+// =========================================
+// CUSTOMER ADDRESS
+// =========================================
 
 function customerAddress(customer) {
   return [
     customer.address,
+    customer.locality,
     customer.city,
+    customer.district,
     customer.state,
     customer.pin,
     customer.country,
@@ -475,13 +535,9 @@ function customerAddress(customer) {
     .join(', ')
 }
 
-// Delivery Assignment Description
-
 function deliveryDescription(delivery) {
   return delivery?.staff || 'Not assigned'
 }
-
-// Check Assigned Delivery Staff
 
 function hasDelivery(order) {
   return Boolean(
@@ -489,8 +545,6 @@ function hasDelivery(order) {
     order.delivery?.location?.trim()
   )
 }
-
-// Check Meghalaya Delivery
 
 function isMeghalayaOrder(order) {
   return (
@@ -500,7 +554,9 @@ function isMeghalayaOrder(order) {
   )
 }
 
-// Invoice
+// =========================================
+// INVOICE
+// =========================================
 
 function Invoice({ order, onClose }) {
   return (
@@ -512,7 +568,6 @@ function Invoice({ order, onClose }) {
 
       <style>{`
         @media print {
-
           body > :not(.sk-order-invoice) {
             display: none !important;
           }
@@ -545,6 +600,7 @@ function Invoice({ order, onClose }) {
       <div className="flex flex-wrap items-start justify-between gap-3 border-b border-light-green pb-4">
 
         <div>
+
           <h2 className="text-2xl font-bold">
             Syntu Ksiar
           </h2>
@@ -552,21 +608,25 @@ function Invoice({ order, onClose }) {
           <p className="text-sm text-secondary-green">
             Sample order summary — not a tax invoice
           </p>
+
         </div>
 
         <div className="text-right">
+
           <p className="font-bold">
-            {order.id}
+            {order.orderNumber || order.id}
           </p>
 
           <p className="text-sm">
             {dateLabel(order.createdAt)}
           </p>
+
         </div>
 
       </div>
 
       <div>
+
         <p className="text-sm text-secondary-green">
           Billed / Delivered To
         </p>
@@ -578,6 +638,7 @@ function Invoice({ order, onClose }) {
         <p className="break-words text-sm">
           {customerAddress(order.customer)}
         </p>
+
       </div>
 
       <OrderItems order={order} />
@@ -613,33 +674,87 @@ function Invoice({ order, onClose }) {
         </button>
 
       </div>
+
     </Modal>
   )
 }
 
-// Main Orders Component
+// =========================================
+// MAIN ORDERS COMPONENT
+// =========================================
 
 function Orders() {
 
-  // Load Saved Orders
+  // Load saved admin orders
 
   const [orders, setOrders] =
     useSavedRecords(ORDER_KEY, initialOrders)
 
-  // Load Registered Delivery Staff
+  // Import customer test orders
+
+  useEffect(() => {
+    function refreshOrders() {
+      setOrders((previous) =>
+        mergeCustomerDemoOrders(previous)
+      )
+    }
+
+    refreshOrders()
+
+    window.addEventListener(
+      'focus',
+      refreshOrders
+    )
+
+    function onStorage(event) {
+      if (
+        event.key?.startsWith(
+          'syntu-ksiar-customer-demo-orders-'
+        )
+      ) {
+        refreshOrders()
+      }
+    }
+
+    window.addEventListener(
+      'storage',
+      onStorage
+    )
+
+    return () => {
+      window.removeEventListener(
+        'focus',
+        refreshOrders
+      )
+
+      window.removeEventListener(
+        'storage',
+        onStorage
+      )
+    }
+  }, [setOrders])
+
+  // Synchronize admin updates with the customer
+
+  useEffect(() => {
+    syncCustomerDemoOrders(orders)
+  }, [orders])
+
+  // Load registered delivery staff
 
   const [registeredStaff] = useState(
     () => loadRecords(STAFF_KEY)
   )
 
-  // Load Delivery Areas
+  // Load registered delivery areas
 
   const [deliveryAreas] =
     useState(loadDeliveryAreas)
 
-  // Filters
+  // Search and filters
 
-  const [search, setSearch] = useState('')
+  const [search, setSearch] =
+    useState('')
 
   const [statusFilter, setStatusFilter] =
     useState('all')
@@ -653,7 +768,7 @@ function Orders() {
   const [dateTo, setDateTo] =
     useState('')
 
-  // Modal State
+  // Modal state
 
   const [selectedId, setSelectedId] =
     useState(null)
@@ -667,7 +782,7 @@ function Orders() {
   const [showAllStaff, setShowAllStaff] =
     useState(false)
 
-  // Cancellation State
+  // Cancellation state
 
   const [cancelOpen, setCancelOpen] =
     useState(false)
@@ -678,153 +793,194 @@ function Orders() {
   const [message, setMessage] =
     useState('')
 
-  // Selected Order
+  // Selected order
 
   const selected = orders.find(
     (order) => order.id === selectedId
   )
 
-  // Check UPI Payment
-
   const paymentReady = hasPaidUPI(selected)
 
-  // Identify Customer Delivery Area
+  // =========================================
+  // IDENTIFY CUSTOMER DELIVERY AREA
+  // =========================================
 
-  const selectedArea = selected
+  const selectedDistrict =
+    selected?.customer.district ||
+    (
+      selected?.id === 'SK-1005'
+        ? 'East Khasi Hills'
+        : ''
+    )
 
-    ? selected.customer.deliveryAreaId
+  const selectedZone =
+    getDeliveryZoneByDistrict(selectedDistrict)
 
-      ? deliveryAreas.find(
+  // Match the registered PIN code and district
+
+  const areaMatches =
+    selected &&
+    selectedZone &&
+    isMeghalayaOrder(selected)
+      ? deliveryAreas.filter(
           (area) =>
-            area.id === selected.customer.deliveryAreaId
+            area?.coverageType === 'pincode' &&
+
+            area.zone === selectedZone.id &&
+
+            normalizeDistrict(area.district) ===
+              normalizeDistrict(selectedDistrict) &&
+
+            String(area.pincode ?? '').trim() ===
+              String(selected.customer.pin ?? '').trim()
         )
+      : []
 
-      : selected.id === 'SK-1005'
+  const selectedArea =
+    areaMatches.length === 1
+      ? areaMatches[0]
+      : undefined
 
-        ? deliveryAreas.find(
-            (area) =>
-              area.townVillage === 'Shillong' &&
-              area.district === 'East Khasi Hills' &&
-              area.locality === 'Shillong GPO' &&
-              String(area.pincode) === '793001'
-          )
-
-        : undefined
-
-    : undefined
-
-  // Count Active Orders Assigned to Staff
+  // =========================================
+  // DELIVERY STAFF WORKLOAD
+  // =========================================
 
   function staffWorkload(staffId) {
     return orders.filter(
       (order) =>
         order.delivery?.staffId === staffId &&
-        !['delivered', 'cancelled'].includes(order.status)
+
+        !['delivered', 'cancelled'].includes(
+          order.status
+        )
     ).length
   }
-
-  // Check Whether Staff Is Currently Delivering
 
   function isStaffDelivering(staffId) {
     return orders.some(
       (order) =>
         order.delivery?.staffId === staffId &&
+
         order.status === 'out_for_delivery'
     )
   }
 
-  // Get Staff Preferred Delivery Areas
+  // Get staff preferred delivery areas
 
   function getStaffAreas(staff) {
     return deliveryAreas.filter(
       (area) =>
+        area?.coverageType === 'pincode' &&
+
+        area.active === true &&
+
         (staff.areaIds || []).includes(area.id)
     )
   }
 
-  // Prioritise Staff Based on District and Zone
+  // =========================================
+  // RECOMMEND DELIVERY STAFF
+  // =========================================
 
   function staffPriority(staff) {
-
     if (!selectedArea) return 3
 
     const areas = getStaffAreas(staff)
 
+    // First priority: Same PIN code area
+
+    if (
+      areas.some(
+        (area) =>
+          area.id === selectedArea.id
+      )
+    ) {
+      return 0
+    }
+
+    // Second priority: Same district
+
     const sameDistrict = areas.some(
       (area) =>
         area.zone === selectedArea.zone &&
-        area.district === selectedArea.district
+
+        normalizeDistrict(area.district) ===
+          normalizeDistrict(selectedArea.district)
     )
 
-    if (sameDistrict) return 0
+    if (sameDistrict) return 1
+
+    // Third priority: Same delivery zone
 
     const sameZone = areas.some(
       (area) =>
         area.zone === selectedArea.zone
     )
 
-    if (sameZone) return 1
+    if (sameZone) return 2
 
-    return 2
+    // Manual assignment outside the preferred zone
+
+    return 3
   }
 
-  // All Active, On-Duty Delivery Staff
+  // All active and available delivery staff
 
   const eligibleStaff = selectedArea?.active
-
     ? registeredStaff
         .filter(
           (staff) =>
             staff.status === 'active' &&
+
             staff.availability === 'available' &&
+
             !staff.removedAt
         )
         .sort(
           (a, b) =>
             staffPriority(a) - staffPriority(b) ||
-            staffWorkload(a.id) - staffWorkload(b.id)
-        )
 
+            staffWorkload(a.id) -
+              staffWorkload(b.id)
+        )
     : []
 
-  // Recommended Delivery Staff
-
   const recommendedStaff = eligibleStaff.filter(
-    (staff) => staffPriority(staff) < 2
+    (staff) => staffPriority(staff) < 3
   )
-
-  // Staff Displayed in Dropdown
 
   const displayedStaff = showAllStaff
     ? eligibleStaff
     : recommendedStaff
 
-  // Selected Delivery Staff
-
-  const selectedDeliveryStaff = eligibleStaff.find(
-    (staff) =>
-      staff.id === deliveryDraft.staffId
-  )
-
-  // Check Manual Assignment Outside Zone
+  const selectedDeliveryStaff =
+    eligibleStaff.find(
+      (staff) =>
+        staff.id === deliveryDraft.staffId
+    )
 
   const isOutsideZone =
     selectedDeliveryStaff &&
-    staffPriority(selectedDeliveryStaff) === 2
+    staffPriority(selectedDeliveryStaff) === 3
 
-  // Search and Filter Orders
+  // =========================================
+  // SEARCH AND FILTER ORDERS
+  // =========================================
 
   const filteredOrders = orders.filter((order) => {
-
     const term = search.trim().toLowerCase()
 
     const matchSearch = [
       order.id,
+      order.orderNumber,
       order.customer.name,
       order.customer.phone,
       order.customer.email,
-    ].some((value) =>
-      String(value || '').toLowerCase().includes(term)
+    ].some(
+      (value) =>
+        String(value || '')
+          .toLowerCase()
+          .includes(term)
     )
 
     const date = localDate(order.createdAt)
@@ -848,64 +1004,76 @@ function Orders() {
     )
   })
 
-  // Order Statistics
+  // =========================================
+  // ORDER STATISTICS
+  // =========================================
 
   const statistics = [
     {
       title: 'Total Orders',
+
       count: orders.length,
+
       Icon: ShoppingBag,
     },
-
     {
       title: 'Pending',
+
       count: orders.filter(
         (order) => order.status === 'pending'
       ).length,
+
       Icon: Clock,
     },
-
     {
       title: 'Processing',
-      count: orders.filter((order) =>
-        [
-          'confirmed',
-          'processing',
-          'packed',
-        ].includes(order.status)
+
+      count: orders.filter(
+        (order) =>
+          [
+            'confirmed',
+            'processing',
+            'packed',
+          ].includes(order.status)
       ).length,
+
       Icon: Package,
     },
-
     {
       title: 'Out for Delivery',
+
       count: orders.filter(
-        (order) => order.status === 'out_for_delivery'
+        (order) =>
+          order.status === 'out_for_delivery'
       ).length,
+
       Icon: Truck,
     },
-
     {
       title: 'Delivered',
+
       count: orders.filter(
         (order) => order.status === 'delivered'
       ).length,
+
       Icon: CircleCheck,
     },
-
     {
       title: 'Cancelled',
+
       count: orders.filter(
         (order) => order.status === 'cancelled'
       ).length,
+
       Icon: CircleX,
     },
   ]
 
-  // Open Order Details
+  // =========================================
+  // OPEN ORDER
+  // =========================================
 
   function openOrder(order) {
-
     setSelectedId(order.id)
 
     setDeliveryDraft({
@@ -918,24 +1086,29 @@ function Orders() {
     )
 
     setShowInvoice(false)
+
     setCancelOpen(false)
+
     setCancelReason('')
+
     setMessage('')
   }
 
-  // Close Order Details
+  // Close order
 
   function closeOrder() {
     setSelectedId(null)
+
     setShowInvoice(false)
+
     setCancelOpen(false)
+
     setMessage('')
   }
 
-  // Show Recommended Delivery Staff
+  // Show recommended staff
 
   function showRecommendedStaff() {
-
     setShowAllStaff(false)
 
     setDeliveryDraft((previous) =>
@@ -951,14 +1124,16 @@ function Orders() {
     )
   }
 
-  // Assign or Reassign Delivery Staff
+  // =========================================
+  // ASSIGN DELIVERY STAFF
+  // =========================================
 
   function saveDelivery(event) {
-
     event.preventDefault()
 
     if (
       !selected ||
+
       ![
         'confirmed',
         'processing',
@@ -968,34 +1143,37 @@ function Orders() {
       return
     }
 
-    // Require Successful UPI Payment
+    // Check payment
 
     if (!hasPaidUPI(selected)) {
       setMessage(
         'Successful UPI payment is required before assigning delivery staff.'
       )
+
       return
     }
 
-    // Only Allow Meghalaya Delivery
+    // Check delivery location
 
     if (!isMeghalayaOrder(selected)) {
       setMessage(
         'Delivery is available only within Meghalaya.'
       )
+
       return
     }
 
-    // Verify Customer Delivery Area
+    // Check registered delivery area
 
     if (!selectedArea?.active) {
       setMessage(
         'The delivery area must be registered and active.'
       )
+
       return
     }
 
-    // Find Eligible Staff
+    // Find eligible staff
 
     const staff = eligibleStaff.find(
       (item) =>
@@ -1006,11 +1184,13 @@ function Orders() {
       setMessage(
         'Please select an eligible delivery staff member.'
       )
+
       return
     }
 
     if (
       !showAllStaff &&
+
       !recommendedStaff.some(
         (item) => item.id === staff.id
       )
@@ -1018,16 +1198,16 @@ function Orders() {
       setMessage(
         'Select All Available Staff for manual assignment.'
       )
+
       return
     }
 
-    // Manual Assignment Outside Preferred Zone
+    // Manual assignment warning
 
     const outsideZone =
-      staffPriority(staff) === 2
+      staffPriority(staff) === 3
 
     if (outsideZone) {
-
       const confirmed = window.confirm(
         `Assign ${staff.name} outside their preferred delivery zone? Please confirm that this staff member can deliver to the customer's location.`
       )
@@ -1035,14 +1215,13 @@ function Orders() {
       if (!confirmed) return
     }
 
-    // Determine Assignment or Reassignment
-
     const isReassignment = Boolean(
       selected.delivery?.staffId &&
+
       selected.delivery.staffId !== staff.id
     )
 
-    // Delivery Information
+    // Delivery information
 
     const delivery = {
       staffId: staff.id,
@@ -1056,15 +1235,16 @@ function Orders() {
         selected.customer.landmark || '',
 
       instructions:
-        selected.customer.deliveryInstructions || '',
+        selected.customer.deliveryInstructions ||
+        '',
     }
 
-    // Assignment History
+    // Create assignment history
 
     let historyNote = isReassignment
-
       ? `Delivery reassigned from ${
-          selected.delivery.staff || 'previous staff'
+          selected.delivery.staff ||
+          'previous staff'
         } to ${staff.name}`
 
       : `Delivery staff assigned: ${staff.name}`
@@ -1074,7 +1254,7 @@ function Orders() {
         ' (Manual assignment outside preferred zone)'
     }
 
-    // Save Assignment
+    // Save assignment
 
     setOrders((previous) =>
       previous.map((order) =>
@@ -1084,6 +1264,7 @@ function Orders() {
 
               customer: {
                 ...order.customer,
+
                 deliveryAreaId: selectedArea.id,
               },
 
@@ -1093,7 +1274,9 @@ function Orders() {
                 ...order.history,
                 {
                   status: order.status,
+
                   at: new Date().toISOString(),
+
                   note: historyNote,
                 },
               ],
@@ -1111,20 +1294,25 @@ function Orders() {
     )
   }
 
-  // Update Order Status
+  // =========================================
+  // UPDATE ORDER STATUS
+  // =========================================
 
   function advanceOrder() {
-
     if (!selected) return
 
-    // Admin Can Only Confirm and Process Orders
+    // Admin confirms and processes orders.
+    // Delivery staff manages later statuses.
 
     if (
-      !['pending', 'confirmed'].includes(selected.status)
+      !['pending', 'confirmed'].includes(
+        selected.status
+      )
     ) {
       setMessage(
         'Further status updates must be handled by the delivery staff.'
       )
+
       return
     }
 
@@ -1138,32 +1326,31 @@ function Orders() {
       return
     }
 
-    // Check Delivery Coverage
-
     if (!isMeghalayaOrder(selected)) {
       setMessage(
         'Delivery is available only within Meghalaya.'
       )
+
       return
     }
-
-    // UPI Is the Only Supported Payment Method
 
     if (selected.paymentMethod !== 'UPI') {
       setMessage(
         'Only UPI payments are supported.'
       )
+
       return
     }
 
-    // Require Successful Payment
-
-    if (selected.paymentStatus !== 'paid') {
+    if (!hasPaidUPI(selected)) {
       setMessage(
         'The UPI payment must be successful before confirming or processing this order.'
       )
+
       return
     }
+
+    // Save updated order status
 
     setOrders((previous) =>
       previous.map((order) =>
@@ -1177,7 +1364,9 @@ function Orders() {
                 ...order.history,
                 {
                   status: nextStatus,
+
                   at: new Date().toISOString(),
+
                   note: 'Status updated by admin',
                 },
               ],
@@ -1193,14 +1382,16 @@ function Orders() {
     )
   }
 
-  // Cancel Order
+  // =========================================
+  // CANCEL ORDER
+  // =========================================
 
   function cancelOrder(event) {
-
     event.preventDefault()
 
     if (
       !selected ||
+
       ![
         'pending',
         'confirmed',
@@ -1217,6 +1408,7 @@ function Orders() {
       setMessage(
         'Enter a cancellation reason.'
       )
+
       return
     }
 
@@ -1234,7 +1426,9 @@ function Orders() {
                 ...order.history,
                 {
                   status: 'cancelled',
+
                   at: new Date().toISOString(),
+
                   note: reason,
                 },
               ],
@@ -1244,6 +1438,7 @@ function Orders() {
     )
 
     setCancelOpen(false)
+
     setCancelReason('')
 
     setMessage(
@@ -1253,31 +1448,40 @@ function Orders() {
     )
   }
 
-  // Clear Filters
+  // =========================================
+  // CLEAR FILTERS
+  // =========================================
 
   function clearFilters() {
     setSearch('')
+
     setStatusFilter('all')
+
     setPaymentFilter('all')
+
     setDateFrom('')
+
     setDateTo('')
   }
 
-  // Assignment Permission
+  // Assignment permission
 
   const canAssign =
     selected &&
+
     paymentReady &&
+
     [
       'confirmed',
       'processing',
       'packed',
     ].includes(selected.status)
 
-  // Cancellation Permission
+  // Cancellation permission
 
   const canCancel =
     selected &&
+
     [
       'pending',
       'confirmed',
@@ -1285,20 +1489,25 @@ function Orders() {
       'packed',
     ].includes(selected.status)
 
-  // Allowed Next Status for Admin
+  // Next order status
 
   const nextStatus =
     selected &&
-    ['pending', 'confirmed'].includes(selected.status)
 
+    ['pending', 'confirmed'].includes(
+      selected.status
+    )
       ? FLOW[FLOW.indexOf(selected.status) + 1]
-
       : undefined
+
+  // =========================================
+  // PAGE INTERFACE
+  // =========================================
 
   return (
     <div className="space-y-6">
 
-      {/* Page Header */}
+      {/* Page Heading */}
 
       <div className="flex flex-wrap items-start justify-between gap-4">
 
@@ -1316,11 +1525,22 @@ function Orders() {
 
       </div>
 
+      {/* Development Notice */}
+
+      <p className="rounded-lg border border-light-green bg-cream p-3 text-sm text-secondary-green">
+
+        Frontend testing only. Customer test orders are
+        imported from this browser. No real payment or
+        refund is performed.
+
+      </p>
+
       {/* Statistics Cards */}
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
 
         {statistics.map(({ title, count, Icon }) => (
+
           <div
             key={title}
             className="flex items-center justify-between gap-3 rounded-xl border border-light-green bg-cream p-5"
@@ -1339,10 +1559,13 @@ function Orders() {
             </div>
 
             <div className="rounded-xl bg-light-green p-3 text-primary-green">
+
               <Icon size={25} />
+
             </div>
 
           </div>
+
         ))}
 
       </div>
@@ -1408,9 +1631,14 @@ function Orders() {
 
               {Object.entries(STATUS).map(
                 ([value, label]) => (
-                  <option key={value} value={value}>
+
+                  <option
+                    key={value}
+                    value={value}
+                  >
                     {label}
                   </option>
+
                 )
               )}
 
@@ -1418,7 +1646,7 @@ function Orders() {
 
           </Field>
 
-          {/* Payment Status Filter */}
+          {/* Payment Filter */}
 
           <Field
             label="Payment Status"
@@ -1440,9 +1668,14 @@ function Orders() {
 
               {Object.entries(PAYMENT).map(
                 ([value, label]) => (
-                  <option key={value} value={value}>
+
+                  <option
+                    key={value}
+                    value={value}
+                  >
                     {label}
                   </option>
+
                 )
               )}
 
@@ -1452,7 +1685,10 @@ function Orders() {
 
           {/* From Date */}
 
-          <Field label="From Date" id="order-from">
+          <Field
+            label="From Date"
+            id="order-from"
+          >
 
             <input
               id="order-from"
@@ -1469,7 +1705,10 @@ function Orders() {
 
           {/* To Date */}
 
-          <Field label="To Date" id="order-to">
+          <Field
+            label="To Date"
+            id="order-to"
+          >
 
             <input
               id="order-to"
@@ -1499,12 +1738,14 @@ function Orders() {
         </div>
 
         {dateFrom && dateTo && dateFrom > dateTo && (
+
           <p
             role="alert"
             className="text-sm text-red-800"
           >
             Choose a valid date range.
           </p>
+
         )}
 
         {/* Orders Table */}
@@ -1527,12 +1768,14 @@ function Orders() {
                   'Order Status',
                   'Actions',
                 ].map((title) => (
+
                   <th
                     key={title}
                     className="whitespace-nowrap p-4"
                   >
                     {title}
                   </th>
+
                 ))}
 
               </tr>
@@ -1570,13 +1813,25 @@ function Orders() {
               ) : (
 
                 filteredOrders.map((order) => (
+
                   <tr
                     key={order.id}
                     className="border-b border-light-green hover:bg-beige"
                   >
 
                     <td className="p-4 font-bold whitespace-nowrap">
-                      {order.id}
+
+                      {order.orderNumber || order.id}
+
+                      {(order.demo ||
+                        order.id === 'SK-1005') && (
+
+                        <p className="text-xs font-normal text-secondary-green">
+                          Test order
+                        </p>
+
+                      )}
+
                     </td>
 
                     <td className="p-4 whitespace-nowrap">
@@ -1604,14 +1859,20 @@ function Orders() {
                     </td>
 
                     <td className="p-4">
+
                       <StatusBadge
                         value={order.paymentStatus}
                         payment
                       />
+
                     </td>
 
                     <td className="p-4">
-                      <StatusBadge value={order.status} />
+
+                      <StatusBadge
+                        value={order.status}
+                      />
+
                     </td>
 
                     <td className="p-4">
@@ -1629,6 +1890,7 @@ function Orders() {
                     </td>
 
                   </tr>
+
                 ))
 
               )}
@@ -1640,12 +1902,17 @@ function Orders() {
         </div>
 
         <p className="text-sm text-secondary-green">
-          Showing {filteredOrders.length} of {orders.length} orders
+
+          Showing {filteredOrders.length} of{' '}
+          {orders.length} orders
+
         </p>
 
       </section>
 
-      {/* Order Details Modal */}
+      {/* =====================================
+          ORDER DETAILS MODAL
+      ===================================== */}
 
       {selected && (
 
@@ -1661,7 +1928,10 @@ function Orders() {
 
           <Modal
             key="details"
-            title={'Order #' + selected.id}
+            title={
+              'Order #' +
+              (selected.orderNumber || selected.id)
+            }
             onClose={closeOrder}
           >
 
@@ -1675,7 +1945,7 @@ function Orders() {
 
             </div>
 
-            {/* Customer and Address */}
+            {/* Customer and Delivery Address */}
 
             <div className="grid gap-4 sm:grid-cols-2">
 
@@ -1684,8 +1954,11 @@ function Orders() {
               <section className="space-y-1 rounded-xl border border-light-green p-4">
 
                 <h3 className="mb-2 flex items-center gap-2 font-semibold">
+
                   <UserRound size={18} />
+
                   Customer Details
+
                 </h3>
 
                 <p className="font-medium">
@@ -1704,6 +1977,7 @@ function Orders() {
                   >
 
                     <Phone size={18} />
+
                     {selected.customer.phone}
 
                   </a>
@@ -1723,8 +1997,11 @@ function Orders() {
               <section className="space-y-1 rounded-xl border border-light-green p-4">
 
                 <h3 className="mb-2 flex items-center gap-2 font-semibold">
+
                   <MapPin size={18} />
+
                   Delivery Address
+
                 </h3>
 
                 <p className="text-sm">
@@ -1732,9 +2009,11 @@ function Orders() {
                 </p>
 
                 {!isMeghalayaOrder(selected) && (
+
                   <p className="mt-2 text-sm text-red-700">
                     Outside delivery coverage.
                   </p>
+
                 )}
 
               </section>
@@ -1755,13 +2034,16 @@ function Orders() {
 
             </section>
 
-            {/* UPI Payment Information */}
+            {/* Payment Information */}
 
             <section className="rounded-xl border border-light-green p-4">
 
               <h3 className="mb-3 flex items-center gap-2 font-bold">
+
                 <CreditCard size={18} />
+
                 Payment Information
+
               </h3>
 
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1774,6 +2056,7 @@ function Orders() {
 
                   <p>
                     Reference:{' '}
+
                     {selected.transactionReference ||
                       'Not available'}
                   </p>
@@ -1787,36 +2070,63 @@ function Orders() {
 
               </div>
 
-              {/* Unsupported Payment Method */}
+              {/* Test Payment */}
+
+              {selected.paymentStatus === 'simulated_success' && (
+
+                <p className="mt-3 rounded-lg bg-light-green p-3 text-sm">
+
+                  Simulated payment for testing only.
+                  No money was collected.
+
+                </p>
+
+              )}
+
+              {/* Unsupported Payment */}
 
               {selected.paymentMethod !== 'UPI' && (
+
                 <p className="mt-3 rounded-lg bg-red-100 p-3 text-sm text-red-800">
+
                   This order uses an unsupported payment
                   method. Only UPI payments are supported.
+
                 </p>
+
               )}
 
-              {/* Pending Payment Notice */}
+              {/* Pending Payment */}
 
               {selected.paymentStatus === 'pending' && (
+
                 <p className="mt-3 rounded-lg bg-amber-100 p-3 text-sm text-amber-900">
+
                   Awaiting successful UPI payment.
-                  The order cannot be confirmed or processed yet.
+                  The order cannot be confirmed or
+                  processed yet.
+
                 </p>
+
               )}
 
-              {/* Failed Payment Notice */}
+              {/* Failed Payment */}
 
               {selected.paymentStatus === 'failed' && (
+
                 <p className="mt-3 rounded-lg bg-red-100 p-3 text-sm text-red-800">
+
                   Payment failed. A successful payment
                   is required before processing the order.
+
                 </p>
+
               )}
 
-              {/* Refunded Payment Notice */}
+              {/* Refund Information */}
 
               {selected.paymentStatus === 'refunded' && (
+
                 <div className="mt-3 space-y-1 rounded-lg bg-beige p-3 text-sm">
 
                   <p className="font-semibold">
@@ -1825,24 +2135,31 @@ function Orders() {
 
                   <p>
                     Refund Reference:{' '}
-                    {selected.refundReference || 'Not available'}
+
+                    {selected.refundReference ||
+                      'Not available'}
                   </p>
 
                   {selected.refundAmount != null && (
+
                     <p>
                       Refund Amount:{' '}
                       {money(selected.refundAmount)}
                     </p>
+
                   )}
 
                   {selected.refundedAt && (
+
                     <p>
                       Refund Date:{' '}
                       {dateLabel(selected.refundedAt)}
                     </p>
+
                   )}
 
                 </div>
+
               )}
 
               {/* Cancelled Paid Order */}
@@ -1851,22 +2168,29 @@ function Orders() {
                 selected.paymentStatus === 'paid' && (
 
                   <p className="mt-3 rounded-lg bg-amber-100 p-3 text-sm text-amber-900">
+
                     Refund required or to be reviewed
                     through the Payments module.
                     No real refund has been issued.
+
                   </p>
 
                 )}
 
             </section>
 
-            {/* Delivery Staff Assignment */}
+            {/* =================================
+                DELIVERY ASSIGNMENT
+            ================================= */}
 
             <section className="space-y-4 rounded-xl border border-light-green p-4">
 
               <h3 className="flex items-center gap-2 font-bold">
+
                 <Truck size={18} />
+
                 Delivery Assignment
+
               </h3>
 
               <p className="text-sm">
@@ -1879,7 +2203,7 @@ function Orders() {
 
               </p>
 
-              {/* Saved Assignment */}
+              {/* Saved Delivery Assignment */}
 
               {selected.delivery?.staff && (
 
@@ -1905,6 +2229,7 @@ function Orders() {
                   {selected.delivery.landmark && (
 
                     <div>
+
                       <p className="text-sm font-semibold">
                         Landmark
                       </p>
@@ -1912,6 +2237,7 @@ function Orders() {
                       <p className="text-sm">
                         {selected.delivery.landmark}
                       </p>
+
                     </div>
 
                   )}
@@ -1919,6 +2245,7 @@ function Orders() {
                   {selected.delivery.instructions && (
 
                     <div>
+
                       <p className="text-sm font-semibold">
                         Delivery Instructions
                       </p>
@@ -1926,6 +2253,7 @@ function Orders() {
                       <p className="text-sm">
                         {selected.delivery.instructions}
                       </p>
+
                     </div>
 
                   )}
@@ -1943,21 +2271,25 @@ function Orders() {
                   className="space-y-4"
                 >
 
-                  {/* Customer Delivery Area */}
+                  {/* Registered Delivery Area */}
 
                   {selectedArea && (
 
                     <div className="rounded-lg bg-light-green p-3">
 
                       <p className="font-semibold text-primary-green">
-                        {selectedArea.locality ||
+
+                        {selectedArea.hub ||
                           selectedArea.townVillage}
+
                       </p>
 
                       <p className="mt-1 text-sm text-secondary-green">
 
                         {selectedArea.district}
+
                         {' · PIN Code: '}
+
                         {selectedArea.pincode}
 
                       </p>
@@ -1966,7 +2298,7 @@ function Orders() {
 
                   )}
 
-                  {/* Recommended / All Available Staff */}
+                  {/* Recommended and Available Staff */}
 
                   <div className="flex flex-wrap gap-2">
 
@@ -1980,7 +2312,9 @@ function Orders() {
                           : 'border-light-green hover:bg-beige'
                       }`}
                     >
+
                       Recommended Staff ({recommendedStaff.length})
+
                     </button>
 
                     <button
@@ -1993,12 +2327,14 @@ function Orders() {
                           : 'border-light-green hover:bg-beige'
                       }`}
                     >
+
                       All Available Staff ({eligibleStaff.length})
+
                     </button>
 
                   </div>
 
-                  {/* Delivery Staff Dropdown */}
+                  {/* Select Delivery Staff */}
 
                   <Field
                     label="Delivery Staff *"
@@ -2019,6 +2355,7 @@ function Orders() {
                       onChange={(event) =>
                         setDeliveryDraft((previous) => ({
                           ...previous,
+
                           staffId: event.target.value,
                         }))
                       }
@@ -2047,9 +2384,12 @@ function Orders() {
                           >
 
                             {staff.name}
+
                             {' — '}
 
-                            {districts || 'No preferred district'}
+                            {districts ||
+                              'No preferred district'}
+
                             {' — '}
 
                             {staffWorkload(staff.id)} active orders
@@ -2072,13 +2412,18 @@ function Orders() {
                   {!selectedArea ? (
 
                     <p className="text-sm text-red-600">
-                      The customer's delivery area is not registered.
+
+                      The customer's delivery area is
+                      not registered.
+
                     </p>
 
                   ) : !selectedArea.active ? (
 
                     <p className="text-sm text-red-600">
+
                       This delivery area is currently inactive.
+
                     </p>
 
                   ) : displayedStaff.length === 0 ? (
@@ -2094,7 +2439,10 @@ function Orders() {
                   ) : (
 
                     <p className="text-sm text-secondary-green">
-                      {displayedStaff.length} eligible delivery staff found.
+
+                      {displayedStaff.length} eligible
+                      delivery staff found.
+
                     </p>
 
                   )}
@@ -2110,17 +2458,19 @@ function Orders() {
                       </p>
 
                       <p className="mt-1">
+
                         This staff member is outside the
                         recommended delivery zone.
-                        Please confirm that they can
-                        deliver to the customer's location.
+                        Please confirm that they can deliver
+                        to the customer's location.
+
                       </p>
 
                     </div>
 
                   )}
 
-                  {/* Delivery Location */}
+                  {/* Customer Delivery Location */}
 
                   <Field
                     label="Delivery Location"
@@ -2136,13 +2486,15 @@ function Orders() {
                     />
 
                     <p className="mt-1 text-xs text-secondary-green">
-                      Location automatically taken from the
-                      customer's delivery address.
+
+                      Location automatically taken from
+                      the customer's delivery address.
+
                     </p>
 
                   </Field>
 
-                  {/* Customer Landmark */}
+                  {/* Landmark */}
 
                   <Field
                     label="Landmark"
@@ -2162,7 +2514,7 @@ function Orders() {
 
                   </Field>
 
-                  {/* Customer Delivery Instructions */}
+                  {/* Delivery Instructions */}
 
                   <Field
                     label="Customer Delivery Instructions"
@@ -2181,18 +2533,21 @@ function Orders() {
                     />
 
                     <p className="mt-1 text-xs text-secondary-green">
-                      Landmark and instructions are provided
-                      by the customer.
+
+                      Landmark and instructions are
+                      provided by the customer.
+
                     </p>
 
                   </Field>
 
-                  {/* Save Assignment */}
+                  {/* Save Delivery Assignment */}
 
                   <button
                     type="submit"
                     disabled={
                       !selectedDeliveryStaff ||
+
                       !displayedStaff.some(
                         (staff) =>
                           staff.id === deliveryDraft.staffId
@@ -2220,7 +2575,11 @@ function Orders() {
 
                     ? 'Delivery is available only within Meghalaya.'
 
-                    : ['out_for_delivery', 'delivered', 'cancelled'].includes(selected.status)
+                    : [
+                        'out_for_delivery',
+                        'delivered',
+                        'cancelled',
+                      ].includes(selected.status)
 
                       ? 'Assignment is locked after dispatch, delivery or cancellation.'
 
@@ -2240,7 +2599,9 @@ function Orders() {
 
             </section>
 
-            {/* Order History */}
+            {/* =================================
+                ORDER HISTORY
+            ================================= */}
 
             <section className="space-y-3">
 
@@ -2262,7 +2623,9 @@ function Orders() {
                       <StatusBadge value={entry.status} />
 
                       <span className="text-xs text-secondary-green">
+
                         {dateLabel(entry.at)}
+
                       </span>
 
                     </div>
@@ -2282,6 +2645,7 @@ function Orders() {
                 <p className="rounded-lg bg-beige p-3 text-sm">
 
                   Cancellation Reason:{' '}
+
                   {selected.cancellationReason}
 
                 </p>
@@ -2303,7 +2667,9 @@ function Orders() {
 
             )}
 
-            {/* Cancellation Form */}
+            {/* =================================
+                CANCELLATION FORM
+            ================================= */}
 
             {cancelOpen && canCancel && (
 
@@ -2337,8 +2703,10 @@ function Orders() {
                 </Field>
 
                 <p className="text-sm text-secondary-green">
+
                   The order record will be kept.
                   Payments will not be changed automatically.
+
                 </p>
 
                 <div className="flex flex-wrap gap-2">
@@ -2348,14 +2716,18 @@ function Orders() {
                     onClick={() => setCancelOpen(false)}
                     className={secondaryButton}
                   >
+
                     Keep Order
+
                   </button>
 
                   <button
                     type="submit"
                     className="rounded-lg bg-red-700 px-4 py-2.5 text-white hover:bg-red-800"
                   >
+
                     Confirm Cancellation
+
                   </button>
 
                 </div>
@@ -2396,22 +2768,27 @@ function Orders() {
 
             )}
 
-            {/* Modal Footer */}
+            {/* =================================
+                MODAL FOOTER
+            ================================= */}
 
             <div className="flex flex-wrap justify-end gap-2 border-t border-light-green pt-4">
 
-              {/* Invoice */}
+              {/* Invoice Button */}
 
               <button
                 type="button"
                 onClick={() => setShowInvoice(true)}
                 className={secondaryButton}
               >
+
                 <Printer size={17} />
+
                 Invoice
+
               </button>
 
-              {/* Cancel Order */}
+              {/* Cancel Order Button */}
 
               {canCancel && !cancelOpen && (
 
@@ -2423,12 +2800,14 @@ function Orders() {
                   }}
                   className="rounded-lg border border-red-200 px-4 py-2.5 text-red-800 hover:bg-red-50"
                 >
+
                   Cancel Order
+
                 </button>
 
               )}
 
-              {/* Confirm / Processing */}
+              {/* Confirm or Process Order */}
 
               {nextStatus && !cancelOpen && (
 
@@ -2443,21 +2822,25 @@ function Orders() {
                 >
 
                   {nextStatus === 'confirmed'
+
                     ? 'Confirm Order'
+
                     : 'Mark as ' + STATUS[nextStatus]}
 
                 </button>
 
               )}
 
-              {/* Close */}
+              {/* Close Button */}
 
               <button
                 type="button"
                 onClick={closeOrder}
                 className={secondaryButton}
               >
+
                 Close
+
               </button>
 
             </div>

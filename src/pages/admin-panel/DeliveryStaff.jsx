@@ -1,6 +1,10 @@
 import { useState, useEffect, useRef } from 'react'
 import { createPortal } from 'react-dom'
-import { loadDeliveryAreas } from '../../data/deliveryAreas.js'
+
+import {
+  loadDeliveryAreas,
+  getZoneName,
+} from '../../data/deliveryAreas.js'
 
 import {
   STAFF_KEY,
@@ -27,7 +31,9 @@ import {
   Trash2,
 } from 'lucide-react'
 
-// Initial Staff
+// =========================================
+// INITIAL STAFF
+// =========================================
 
 const initialStaff = [
   {
@@ -53,6 +59,10 @@ const emptyForm = {
   availability: 'available',
 }
 
+// =========================================
+// COMMON STYLES
+// =========================================
+
 const inputStyle =
   'w-full rounded-lg border border-light-green bg-cream px-4 py-3 outline-none focus:border-primary-green'
 
@@ -72,7 +82,54 @@ function formatDate(date) {
   })
 }
 
-// Active Assigned Orders
+// =========================================
+// DELIVERY AREA HELPERS
+// =========================================
+
+function isAssignableArea(area) {
+  return (
+    area?.coverageType === 'pincode' &&
+    area.active === true
+  )
+}
+
+function areaStatus(area) {
+  if (!area) {
+    return 'Unavailable area'
+  }
+
+  if (area.coverageType !== 'pincode') {
+    return 'Previous coverage - select a new PIN code'
+  }
+
+  if (area.active !== true) {
+    return 'Inactive delivery area'
+  }
+
+  return ''
+}
+
+function formatPreferredArea(area, id) {
+  if (!area) {
+    return `${id} (Unavailable area)`
+  }
+
+  const location = [
+    area.hub || area.locality || area.townVillage,
+    area.district,
+    area.pincode,
+  ]
+    .filter(Boolean)
+    .join(' - ')
+
+  const status = areaStatus(area)
+
+  return location + (status ? ` (${status})` : '')
+}
+
+// =========================================
+// DELIVERY STATISTICS
+// =========================================
 
 function assignedOrders(staff) {
   return (staff.deliveries || []).filter(
@@ -81,8 +138,6 @@ function assignedOrders(staff) {
       order.status !== 'cancelled'
   )
 }
-
-// Completed Deliveries
 
 function completedOrders(staff) {
   return (staff.deliveries || []).filter(
@@ -114,7 +169,9 @@ function getAvailability(staff) {
   return 'available'
 }
 
-// Availability Badge
+// =========================================
+// AVAILABILITY BADGE
+// =========================================
 
 function AvailabilityBadge({ value }) {
   const styles = {
@@ -133,16 +190,16 @@ function AvailabilityBadge({ value }) {
 
   return (
     <span
-      className={`inline-flex rounded-full px-3 py-1 text-xs font-medium ${
-        styles[value]
-      }`}
+      className={`inline-flex rounded-full px-3 py-1 text-xs font-medium ${styles[value]}`}
     >
       {labels[value]}
     </span>
   )
 }
 
-// Account Status Badge
+// =========================================
+// ACCOUNT STATUS BADGE
+// =========================================
 
 function StatusBadge({ status }) {
   return (
@@ -158,7 +215,9 @@ function StatusBadge({ status }) {
   )
 }
 
-// Staff Profile Photo
+// =========================================
+// STAFF AVATAR
+// =========================================
 
 function Avatar({ staff, large = false }) {
   return (
@@ -182,7 +241,9 @@ function Avatar({ staff, large = false }) {
   )
 }
 
-// Reusable Modal
+// =========================================
+// REUSABLE MODAL
+// =========================================
 
 function Modal({ title, children, onClose }) {
   const dialogRef = useRef(null)
@@ -211,6 +272,7 @@ function Modal({ title, children, onClose }) {
       }}
       className="fixed inset-0 m-auto max-h-[90vh] w-[calc(100%_-_2rem)] max-w-3xl overflow-y-auto rounded-2xl border border-light-green bg-cream p-0 text-primary-green shadow-xl backdrop:bg-black/40"
     >
+
       <div className="sticky top-0 z-10 flex items-center justify-between border-b border-light-green bg-cream p-6">
 
         <h2
@@ -236,11 +298,14 @@ function Modal({ title, children, onClose }) {
       </div>
 
     </dialog>,
+
     document.body
   )
 }
 
-// Add and Edit Staff Form
+// =========================================
+// ADD / EDIT STAFF FORM
+// =========================================
 
 function StaffForm({
   staff,
@@ -248,6 +313,7 @@ function StaffForm({
   onSave,
   onClose,
 }) {
+
   const [form, setForm] = useState(
     staff
       ? {
@@ -262,41 +328,93 @@ function StaffForm({
   )
 
   const [error, setError] = useState('')
-  const [readingImage, setReadingImage] = useState(false)
+
+  const [readingImage, setReadingImage] =
+    useState(false)
+
+  // Temporary Password States
+
+  const [temporaryPassword, setTemporaryPassword] =
+    useState('')
+
+  const [confirmPassword, setConfirmPassword] =
+    useState('')
+
+  const [showPassword, setShowPassword] =
+    useState(false)
+
+  // Preserve Existing Assigned Areas
+
+  const originalAreaIds = staff?.areaIds || []
+
+  // Show Active PIN Codes and Existing References
+
+  const visibleAreas = [
+
+    ...deliveryAreas.filter(
+      (area) =>
+        area &&
+        (
+          isAssignableArea(area) ||
+          originalAreaIds.includes(area.id)
+        )
+    ),
+
+    ...originalAreaIds
+      .filter(
+        (id) =>
+          !deliveryAreas.some(
+            (area) => area?.id === id
+          )
+      )
+      .map((id) => ({
+        id,
+        missing: true,
+      })),
+
+  ]
+
+  const selectedActiveCount = visibleAreas.filter(
+    (area) =>
+      isAssignableArea(area) &&
+      form.areaIds.includes(area.id)
+  ).length
 
   // Update Form Fields
 
   function updateField(event) {
+
     const { name, value } = event.target
 
     setForm((previous) => ({
       ...previous,
       [name]: value,
     }))
+
   }
 
-  // Select or Remove Preferred Delivery Area
+  // Select or Remove Delivery Area
 
   function toggleDeliveryArea(areaId) {
-    setForm((previous) => {
-      const alreadySelected =
-        previous.areaIds.includes(areaId)
 
-      return {
-        ...previous,
+    setForm((previous) => ({
+      ...previous,
 
-        areaIds: alreadySelected
-          ? previous.areaIds.filter(
-              (id) => id !== areaId
-            )
-          : [...previous.areaIds, areaId],
-      }
-    })
+      areaIds: previous.areaIds.includes(areaId)
+
+        ? previous.areaIds.filter(
+            (id) => id !== areaId
+          )
+
+        : [...previous.areaIds, areaId],
+    }))
+
   }
 
   // Upload Profile Photo
 
   function handleImage(event) {
+
     const file = event.target.files?.[0]
 
     if (!file) return
@@ -308,46 +426,63 @@ function StaffForm({
     ]
 
     if (!allowedTypes.includes(file.type)) {
+
       setError(
         'Please select a JPG, PNG or WEBP image.'
       )
+
       return
     }
 
     if (file.size > 2 * 1024 * 1024) {
-      setError('Image must be smaller than 2 MB.')
+
+      setError(
+        'Image must be smaller than 2 MB.'
+      )
+
       return
     }
 
     setError('')
+
     setReadingImage(true)
 
     const reader = new FileReader()
 
     reader.onload = () => {
+
       setForm((previous) => ({
         ...previous,
         image: String(reader.result),
       }))
 
       setReadingImage(false)
+
     }
 
     reader.onerror = () => {
+
       setError('Unable to read the image.')
+
       setReadingImage(false)
+
     }
 
     reader.readAsDataURL(file)
+
   }
 
-  // Save Staff Form
+  // =========================================
+  // SAVE STAFF FORM
+  // =========================================
 
   function handleSubmit(event) {
+
     event.preventDefault()
 
+    // Save only non-credential information
+
     const cleanedForm = {
-      ...form,
 
       name: form.name.trim(),
 
@@ -355,31 +490,108 @@ function StaffForm({
 
       phone: form.phone.trim(),
 
-      areaIds: form.areaIds.filter((id) =>
-        deliveryAreas.some(
-          (area) => area.id === id
-        )
-      ),
+      areaIds: [...new Set(form.areaIds)],
+
+      image: form.image,
+
+      availability: form.availability,
+
     }
+
+    // Validate Required Fields
 
     if (
       !cleanedForm.name ||
       !cleanedForm.email
     ) {
+
       setError(
         'Please complete all required fields.'
       )
+
       return
+
     }
 
-    if (cleanedForm.areaIds.length === 0) {
-      setError(
-        'Please select at least one preferred delivery area.'
-      )
-      return
+    // Validate Temporary Password
+    // For New Staff Only
+
+    if (!staff) {
+
+      if (temporaryPassword.length < 12) {
+
+        setError(
+          'Enter a test temporary password of at least 12 characters.'
+        )
+
+        return
+
+      }
+
+      if (temporaryPassword !== confirmPassword) {
+
+        setError(
+          'The temporary passwords do not match.'
+        )
+
+        return
+
+      }
+
     }
+
+    // Check Latest Delivery Coverage
+
+    const latestAreas = loadDeliveryAreas()
+
+    const invalidNewSelection =
+      cleanedForm.areaIds.some(
+        (id) =>
+          !originalAreaIds.includes(id) &&
+
+          !latestAreas.some(
+            (area) =>
+              isAssignableArea(area) &&
+              area.id === id
+          )
+      )
+
+    if (invalidNewSelection) {
+
+      setError(
+        'A selected delivery area is no longer active. Close and reopen the form to refresh the areas.'
+      )
+
+      return
+
+    }
+
+    // Require an Active PIN Code for New Staff
+
+    if (
+      !staff &&
+
+      !cleanedForm.areaIds.some((id) =>
+        latestAreas.some(
+          (area) =>
+            isAssignableArea(area) &&
+            area.id === id
+        )
+      )
+    ) {
+
+      setError(
+        'Please select at least one active PIN-code delivery area.'
+      )
+
+      return
+
+    }
+
+    // Validate Phone Number
 
     if (cleanedForm.phone) {
+
       const digits =
         cleanedForm.phone.replace(/\D/g, '')
 
@@ -388,21 +600,41 @@ function StaffForm({
         digits.length < 7 ||
         digits.length > 15
       ) {
+
         setError(
           'Please enter a valid phone number.'
         )
+
         return
+
       }
+
     }
+
+    // Save Staff Record Without Passwords
 
     const saveError = onSave(cleanedForm)
 
     if (saveError) {
+
       setError(saveError)
+
+      return
+
     }
+
+    // Clear Temporary Password Fields
+
+    setTemporaryPassword('')
+
+    setConfirmPassword('')
+
+    setShowPassword(false)
+
   }
 
   return (
+
     <form
       onSubmit={handleSubmit}
       className="space-y-5"
@@ -411,12 +643,16 @@ function StaffForm({
       {/* Error Message */}
 
       {error && (
+
         <div
           role="alert"
           className="rounded-lg bg-red-100 p-3 text-sm text-red-700"
         >
+
           {error}
+
         </div>
+
       )}
 
       {/* Profile Photo */}
@@ -424,7 +660,9 @@ function StaffForm({
       <div>
 
         <label className="mb-3 block font-semibold">
+
           Profile Photo
+
         </label>
 
         <div className="flex flex-wrap items-center gap-4">
@@ -432,16 +670,20 @@ function StaffForm({
           <div className="flex h-24 w-24 items-center justify-center overflow-hidden rounded-full bg-light-green">
 
             {form.image ? (
+
               <img
                 src={form.image}
                 alt="Staff profile preview"
                 className="h-full w-full object-cover"
               />
+
             ) : (
+
               <ImagePlus
                 size={30}
                 className="text-secondary-green"
               />
+
             )}
 
           </div>
@@ -458,10 +700,13 @@ function StaffForm({
             />
 
             <p className="mt-2 text-xs text-secondary-green">
+
               JPG, PNG or WEBP. Maximum 2 MB.
+
             </p>
 
             {form.image && (
+
               <button
                 type="button"
                 disabled={readingImage}
@@ -473,8 +718,11 @@ function StaffForm({
                 }
                 className="mt-2 text-sm text-red-600"
               >
+
                 Remove photo
+
               </button>
+
             )}
 
           </div>
@@ -491,7 +739,9 @@ function StaffForm({
           htmlFor="staff-name"
           className="mb-2 block font-semibold"
         >
+
           Full Name *
+
         </label>
 
         <input
@@ -518,7 +768,9 @@ function StaffForm({
             htmlFor="staff-email"
             className="mb-2 block font-semibold"
           >
+
             Email Address *
+
           </label>
 
           <input
@@ -540,7 +792,9 @@ function StaffForm({
             htmlFor="staff-phone"
             className="mb-2 block font-semibold"
           >
+
             Phone Number
+
           </label>
 
           <input
@@ -557,79 +811,248 @@ function StaffForm({
 
       </div>
 
-      {/* Preferred Delivery Areas */}
+      {/* =========================================
+          LOGIN CREDENTIALS
+          ========================================= */}
+
+      {!staff && (
+
+        <section className="space-y-4 rounded-xl border border-light-green p-4">
+
+          <div>
+
+            <h3 className="font-bold">
+
+              Login Credentials
+
+            </h3>
+
+            <p className="mt-1 text-sm text-secondary-green">
+
+              In the final system, the staff member
+              will use a temporary password and change
+              it on first login.
+
+            </p>
+
+          </div>
+
+          {/* Development Notice */}
+
+          <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-800">
+
+            Frontend preview only. Use a dummy
+            password here. No login account is
+            created and the password is not saved.
+
+          </p>
+
+          <div className="grid gap-4 sm:grid-cols-2">
+
+            {/* Temporary Password */}
+
+            <div>
+
+              <label
+                htmlFor="staff-temp-password"
+                className="mb-2 block font-semibold"
+              >
+
+                Temporary Password *
+
+              </label>
+
+              <input
+                id="staff-temp-password"
+                type={showPassword ? 'text' : 'password'}
+                value={temporaryPassword}
+                onChange={(event) =>
+                  setTemporaryPassword(event.target.value)
+                }
+                autoComplete="new-password"
+                placeholder="Enter test password"
+                minLength={12}
+                required
+                className={inputStyle}
+              />
+
+            </div>
+
+            {/* Confirm Password */}
+
+            <div>
+
+              <label
+                htmlFor="staff-confirm-password"
+                className="mb-2 block font-semibold"
+              >
+
+                Confirm Password *
+
+              </label>
+
+              <input
+                id="staff-confirm-password"
+                type={showPassword ? 'text' : 'password'}
+                value={confirmPassword}
+                onChange={(event) =>
+                  setConfirmPassword(event.target.value)
+                }
+                autoComplete="new-password"
+                placeholder="Confirm test password"
+                minLength={12}
+                required
+                className={inputStyle}
+              />
+
+            </div>
+
+          </div>
+
+          {/* Show or Hide Password */}
+
+          <div className="flex flex-wrap items-center justify-between gap-2">
+
+            <p className="text-xs text-secondary-green">
+
+              Minimum 12 characters.
+
+            </p>
+
+            <button
+              type="button"
+              aria-pressed={showPassword}
+              onClick={() =>
+                setShowPassword(
+                  (previous) => !previous
+                )
+              }
+              className="text-sm font-semibold text-primary-green hover:underline"
+            >
+
+              {showPassword
+
+                ? 'Hide passwords'
+
+                : 'Show passwords'}
+
+            </button>
+
+          </div>
+
+        </section>
+
+      )}
+
+      {/* =========================================
+          PREFERRED DELIVERY AREAS
+          ========================================= */}
 
       <fieldset>
 
         <legend className="mb-2 font-semibold">
-          Preferred Delivery Areas *
+
+          Preferred Delivery Areas{!staff && ' *'}
+
         </legend>
 
         <p className="mb-3 text-sm text-secondary-green">
-          These areas are used to recommend delivery staff
-          for nearby orders. The admin can also assign orders
-          outside these preferred areas when necessary.
+
+          Select active registered PIN codes for
+          delivery staff. These preferences help
+          recommend staff for nearby orders.
+
+          The admin can still assign orders manually
+          when necessary.
+
         </p>
 
         <div className="max-h-60 space-y-2 overflow-y-auto rounded-lg border border-light-green p-3">
 
-          {deliveryAreas
-            .filter(
-              (area) =>
-                area.active ||
-                form.areaIds.includes(area.id)
-            )
-            .map((area) => (
+          {visibleAreas.map((area) => (
 
-              <label
-                key={area.id}
-                className="flex cursor-pointer items-start gap-3 rounded-lg border border-light-green p-3 hover:bg-beige"
-              >
+            <label
+              key={area.id}
+              className="flex cursor-pointer items-start gap-3 rounded-lg border border-light-green p-3 hover:bg-beige"
+            >
 
-                <input
-                  type="checkbox"
-                  checked={
-                    form.areaIds.includes(area.id)
-                  }
-                  onChange={() =>
-                    toggleDeliveryArea(area.id)
-                  }
-                  className="mt-1 h-4 w-4 accent-primary-green"
-                />
+              <input
+                type="checkbox"
+                checked={
+                  form.areaIds.includes(area.id)
+                }
+                onChange={() =>
+                  toggleDeliveryArea(area.id)
+                }
+                className="mt-1 h-4 w-4 accent-primary-green"
+              />
 
-                <div className="flex-1">
+              <div className="flex-1">
 
-                  <p className="font-medium text-primary-green">
-                    {area.locality || area.townVillage}
-                  </p>
+                {/* Delivery Hub */}
+
+                <p className="font-medium text-primary-green">
+
+                  {area.missing
+
+                    ? `Unavailable area (${area.id})`
+
+                    : area.hub ||
+                      area.locality ||
+                      area.townVillage ||
+                      area.district}
+
+                </p>
+
+                {/* Zone and District */}
+
+                {!area.missing && (
 
                   <p className="text-sm text-secondary-green">
-                    {area.townVillage} - {area.district}
+
+                    {getZoneName(area.zone)} - {area.district}
+
                   </p>
 
+                )}
+
+                {/* PIN Code */}
+
+                {!area.missing && area.pincode && (
+
                   <p className="text-sm text-secondary-green">
+
                     PIN Code: {area.pincode}
+
                   </p>
 
-                  {!area.active && (
+                )}
 
-                    <p className="mt-1 text-xs text-red-600">
-                      Inactive delivery area
-                    </p>
+                {/* Previous or Inactive Area */}
 
-                  )}
+                {areaStatus(
+                  area.missing ? null : area
+                ) && (
 
-                </div>
+                  <p className="mt-1 text-xs text-red-600">
 
-              </label>
+                    {areaStatus(
+                      area.missing ? null : area
+                    )}
 
-            ))}
+                  </p>
 
-          {!deliveryAreas.some(
-            (area) =>
-              area.active ||
-              form.areaIds.includes(area.id)
-          ) && (
+                )}
+
+              </div>
+
+            </label>
+
+          ))}
+
+          {/* No Registered Delivery Areas */}
+
+          {visibleAreas.length === 0 && (
 
             <div className="py-5 text-center text-secondary-green">
 
@@ -639,11 +1062,16 @@ function StaffForm({
               />
 
               <p>
-                No active delivery areas available.
+
+                No active PIN-code delivery areas available.
+
               </p>
 
               <p className="mt-1 text-sm">
-                Add or activate a delivery area first.
+
+                Register and activate a PIN code
+                in Delivery Areas first.
+
               </p>
 
             </div>
@@ -652,9 +1080,42 @@ function StaffForm({
 
         </div>
 
+        {/* Selected Areas Count */}
+
         <p className="mt-2 text-sm text-secondary-green">
-          {form.areaIds.length} preferred delivery area(s) selected.
+
+          {selectedActiveCount} active PIN-code area(s) selected.
+
+          {form.areaIds.length > selectedActiveCount && (
+
+            <>
+
+              {' '}
+
+              {form.areaIds.length - selectedActiveCount}
+
+              {' '}
+
+              previous or inactive area(s) retained.
+
+            </>
+
+          )}
+
         </p>
+
+        {staff && selectedActiveCount === 0 && (
+
+          <p className="mt-2 text-sm text-amber-700">
+
+            No active PIN codes selected.
+
+            Update this staff member's preferences
+            when coverage is available.
+
+          </p>
+
+        )}
 
       </fieldset>
 
@@ -666,7 +1127,9 @@ function StaffForm({
           htmlFor="staff-availability"
           className="mb-2 block font-semibold"
         >
+
           Availability
+
         </label>
 
         <select
@@ -678,11 +1141,15 @@ function StaffForm({
         >
 
           <option value="available">
+
             Available
+
           </option>
 
           <option value="off_duty">
+
             Off Duty
+
           </option>
 
         </select>
@@ -690,9 +1157,13 @@ function StaffForm({
         {form.availability === 'off_duty' && (
 
           <p className="mt-2 text-sm text-secondary-green">
-            Off-duty staff will not be available for new
-            order assignments. Existing assigned orders
-            must be completed or reassigned.
+
+            Off-duty staff will not be available
+            for new order assignments.
+
+            Existing assigned orders must be
+            completed or reassigned.
+
           </p>
 
         )}
@@ -708,7 +1179,9 @@ function StaffForm({
           onClick={onClose}
           className={secondaryButton}
         >
+
           Cancel
+
         </button>
 
         <button
@@ -716,20 +1189,30 @@ function StaffForm({
           disabled={readingImage}
           className={`${primaryButton} disabled:opacity-50`}
         >
+
           {readingImage
+
             ? 'Reading image...'
+
             : staff
+
               ? 'Save Changes'
+
               : 'Add Staff'}
+
         </button>
 
       </div>
 
     </form>
+
   )
+
 }
 
-// Delivery Staff Details
+// =========================================
+// DELIVERY STAFF DETAILS
+// =========================================
 
 function StaffDetails({ staff, onClose }) {
   return (
@@ -807,9 +1290,7 @@ function StaffDetails({ staff, onClose }) {
               Joined Date
             </p>
 
-            <p>
-              {formatDate(staff.joinedAt)}
-            </p>
+            <p>{formatDate(staff.joinedAt)}</p>
 
           </div>
 
@@ -864,8 +1345,11 @@ function StaffDetails({ staff, onClose }) {
       <div>
 
         <h3 className="mb-4 flex items-center gap-2 text-lg font-bold">
+
           <Truck size={22} />
+
           Delivery History
+
         </h3>
 
         <div className="overflow-x-auto rounded-lg border border-light-green">
@@ -964,7 +1448,9 @@ function StaffDetails({ staff, onClose }) {
   )
 }
 
-// Main Delivery Staff Component
+// =========================================
+// MAIN DELIVERY STAFF COMPONENT
+// =========================================
 
 function DeliveryStaff() {
 
@@ -981,7 +1467,7 @@ function DeliveryStaff() {
 
   // Load Delivery Areas
 
-  const [deliveryAreas] =
+  const [deliveryAreas, setDeliveryAreas] =
     useState(loadDeliveryAreas)
 
   const [search, setSearch] =
@@ -999,33 +1485,31 @@ function DeliveryStaff() {
   const [message, setMessage] =
     useState('')
 
-  // Current Staff, Preferred Areas and Assigned Orders
+  // Refresh Delivery Areas Before Opening Form
+
+  function openStaffForm(nextModal) {
+    setDeliveryAreas(loadDeliveryAreas())
+
+    setModal(nextModal)
+  }
+
+  // =========================================
+  // CURRENT STAFF AND ASSIGNED AREAS
+  // =========================================
 
   const currentStaff = staffList
     .filter((staff) => !staff.removedAt)
+
     .map((staff) => {
 
       const assignedAreas =
         (staff.areaIds || []).map((id) => {
 
           const area = deliveryAreas.find(
-            (item) => item.id === id
+            (item) => item?.id === id
           )
 
-          if (!area) {
-            return 'Unavailable area'
-          }
-
-          const location = [
-            area.townVillage,
-            area.locality,
-            area.pincode,
-          ]
-            .filter(Boolean)
-            .join(' - ')
-
-          return location +
-            (area.active ? '' : ' (Inactive)')
+          return formatPreferredArea(area, id)
 
         })
 
@@ -1036,21 +1520,20 @@ function DeliveryStaff() {
           assignedAreas.join(', ') ||
           'Not assigned',
 
-        // Retrieve actual assignments from Orders
-
         deliveries: getStaffDeliveries(
           orderRecords,
           staff.id
         ),
       }
-
     })
 
   const selectedStaff = currentStaff.find(
     (staff) => staff.id === modal?.id
   )
 
-  // Dashboard Statistics
+  // =========================================
+  // DASHBOARD STATISTICS
+  // =========================================
 
   const statistics = [
     {
@@ -1089,39 +1572,43 @@ function DeliveryStaff() {
     },
   ]
 
-  // Search and Filters
+  // =========================================
+  // SEARCH AND FILTERS
+  // =========================================
 
-  const filteredStaff = currentStaff.filter((staff) => {
+  const filteredStaff = currentStaff.filter(
+    (staff) => {
 
-    const query = search.trim().toLowerCase()
+      const query =
+        search.trim().toLowerCase()
 
-    const matchesSearch = [
-      staff.id,
-      staff.name,
-      staff.email,
-      staff.phone,
-      staff.area,
-    ].some((value) =>
-      String(value || '')
-        .toLowerCase()
-        .includes(query)
-    )
+      const matchesSearch = [
+        staff.id,
+        staff.name,
+        staff.email,
+        staff.phone,
+        staff.area,
+      ].some((value) =>
+        String(value || '')
+          .toLowerCase()
+          .includes(query)
+      )
 
-    const matchesStatus =
-      statusFilter === 'all' ||
-      staff.status === statusFilter
+      const matchesStatus =
+        statusFilter === 'all' ||
+        staff.status === statusFilter
 
-    const matchesAvailability =
-      availabilityFilter === 'all' ||
-      getAvailability(staff) === availabilityFilter
+      const matchesAvailability =
+        availabilityFilter === 'all' ||
+        getAvailability(staff) === availabilityFilter
 
-    return (
-      matchesSearch &&
-      matchesStatus &&
-      matchesAvailability
-    )
-
-  })
+      return (
+        matchesSearch &&
+        matchesStatus &&
+        matchesAvailability
+      )
+    }
+  )
 
   // Clear Filters
 
@@ -1131,10 +1618,11 @@ function DeliveryStaff() {
     setAvailabilityFilter('all')
   }
 
-  // Add or Update Staff
+  // =========================================
+  // ADD OR UPDATE STAFF
+  // =========================================
 
   function saveStaff(form) {
-
     const duplicateEmail = staffList.some(
       (staff) =>
         staff.email.toLowerCase() === form.email &&
@@ -1147,7 +1635,10 @@ function DeliveryStaff() {
 
     // Update Existing Staff
 
-    if (modal.type === 'edit' && selectedStaff) {
+    if (
+      modal.type === 'edit' &&
+      selectedStaff
+    ) {
 
       setStaffList((previous) =>
         previous.map((staff) =>
@@ -1175,7 +1666,6 @@ function DeliveryStaff() {
             ...previous.map((staff) =>
               Number(staff.id.split('-')[1])
             )
-
           ) + 1
 
         const newStaff = {
@@ -1190,12 +1680,15 @@ function DeliveryStaff() {
           deliveries: [],
         }
 
-        return [...previous, newStaff]
-
+        return [
+          ...previous,
+          newStaff,
+        ]
       })
 
-      setMessage('Staff record added.')
-
+      setMessage(
+  'Staff record added for frontend testing. No login account was created.'
+)
     }
 
     setModal(null)
@@ -1203,7 +1696,9 @@ function DeliveryStaff() {
     return null
   }
 
-  // Activate or Deactivate Staff
+  // =========================================
+  // ACTIVATE / DEACTIVATE STAFF
+  // =========================================
 
   function toggleStatus(staff) {
 
@@ -1211,11 +1706,9 @@ function DeliveryStaff() {
       staff.status === 'active' &&
       assignedOrders(staff).length > 0
     ) {
-
       setMessage(
         'Reassign or complete active deliveries before deactivating this staff member.'
       )
-
       return
     }
 
@@ -1232,9 +1725,7 @@ function DeliveryStaff() {
 
     setStaffList((previous) =>
       previous.map((item) =>
-
         item.id === staff.id
-
           ? {
               ...item,
 
@@ -1243,9 +1734,7 @@ function DeliveryStaff() {
                   ? 'inactive'
                   : 'active',
             }
-
           : item
-
       )
     )
 
@@ -1256,16 +1745,16 @@ function DeliveryStaff() {
     )
   }
 
-  // Remove Staff
+  // =========================================
+  // REMOVE STAFF
+  // =========================================
 
   function removeStaff(staff) {
 
     if (assignedOrders(staff).length > 0) {
-
       setMessage(
         'Cannot remove this staff member. Reassign or complete their active deliveries first.'
       )
-
       return
     }
 
@@ -1280,17 +1769,13 @@ function DeliveryStaff() {
 
     setStaffList((previous) =>
       previous.map((item) =>
-
         item.id === staff.id
-
           ? {
               ...item,
               status: 'inactive',
               removedAt,
             }
-
           : item
-
       )
     )
 
@@ -1302,7 +1787,9 @@ function DeliveryStaff() {
   return (
     <div className="space-y-6 text-primary-green">
 
-      {/* Page Header */}
+      {/* =========================================
+          PAGE HEADER
+          ========================================= */}
 
       <div className="flex flex-wrap items-center justify-between gap-4">
 
@@ -1321,12 +1808,15 @@ function DeliveryStaff() {
         <button
           type="button"
           onClick={() =>
-            setModal({ type: 'add' })
+            openStaffForm({ type: 'add' })
           }
           className={primaryButton}
         >
+
           <Plus size={22} />
+
           Add Staff
+
         </button>
 
       </div>
@@ -1354,7 +1844,9 @@ function DeliveryStaff() {
 
       )}
 
-      {/* Statistics Cards */}
+      {/* =========================================
+          STATISTICS CARDS
+          ========================================= */}
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
 
@@ -1378,9 +1870,7 @@ function DeliveryStaff() {
             </div>
 
             <div className="rounded-xl bg-light-green p-3">
-
               <Icon size={26} />
-
             </div>
 
           </div>
@@ -1389,13 +1879,17 @@ function DeliveryStaff() {
 
       </div>
 
-      {/* Main Table Panel */}
+      {/* =========================================
+          MAIN STAFF TABLE
+          ========================================= */}
 
       <div className="rounded-xl border border-light-green bg-cream p-5">
 
         {/* Search and Filters */}
 
         <div className="mb-6 flex flex-wrap items-end gap-4">
+
+          {/* Search */}
 
           <div className="min-w-[200px] flex-1">
 
@@ -1508,6 +2002,8 @@ function DeliveryStaff() {
 
           </div>
 
+          {/* Clear Filters */}
+
           <button
             type="button"
             onClick={clearFilters}
@@ -1528,41 +2024,23 @@ function DeliveryStaff() {
 
               <tr>
 
-                <th className="p-4">
-                  Staff ID
-                </th>
+                <th className="p-4">Staff ID</th>
 
-                <th className="p-4">
-                  Staff Name
-                </th>
+                <th className="p-4">Staff Name</th>
 
-                <th className="p-4">
-                  Contact
-                </th>
+                <th className="p-4">Contact</th>
 
-                <th className="p-4">
-                  Preferred Areas
-                </th>
+                <th className="p-4">Preferred Areas</th>
 
-                <th className="p-4">
-                  Assigned
-                </th>
+                <th className="p-4">Assigned</th>
 
-                <th className="p-4">
-                  Completed
-                </th>
+                <th className="p-4">Completed</th>
 
-                <th className="p-4">
-                  Availability
-                </th>
+                <th className="p-4">Availability</th>
 
-                <th className="p-4">
-                  Status
-                </th>
+                <th className="p-4">Status</th>
 
-                <th className="p-4">
-                  Actions
-                </th>
+                <th className="p-4">Actions</th>
 
               </tr>
 
@@ -1669,9 +2147,7 @@ function DeliveryStaff() {
                         />
 
                         <span className="max-w-64 whitespace-normal">
-
                           {staff.area}
-
                         </span>
 
                       </div>
@@ -1681,17 +2157,13 @@ function DeliveryStaff() {
                     {/* Active Assigned Orders */}
 
                     <td className="p-4">
-
                       {assignedOrders(staff).length}
-
                     </td>
 
                     {/* Completed Deliveries */}
 
                     <td className="p-4">
-
                       {completedOrders(staff).length}
-
                     </td>
 
                     {/* Availability */}
@@ -1704,13 +2176,11 @@ function DeliveryStaff() {
 
                     </td>
 
-                    {/* Status */}
+                    {/* Account Status */}
 
                     <td className="p-4">
 
-                      <StatusBadge
-                        status={staff.status}
-                      />
+                      <StatusBadge status={staff.status} />
 
                     </td>
 
@@ -1746,7 +2216,7 @@ function DeliveryStaff() {
                           title="Edit Staff"
                           aria-label={`Edit ${staff.name}`}
                           onClick={() =>
-                            setModal({
+                            openStaffForm({
                               type: 'edit',
                               id: staff.id,
                             })
@@ -1758,7 +2228,7 @@ function DeliveryStaff() {
 
                         </button>
 
-                        {/* Activate or Deactivate Staff */}
+                        {/* Activate / Deactivate */}
 
                         <button
                           type="button"
@@ -1824,7 +2294,8 @@ function DeliveryStaff() {
 
         <div className="mt-5 text-sm text-secondary-green">
 
-          Showing {filteredStaff.length} of {currentStaff.length} staff members
+          Showing {filteredStaff.length} of{' '}
+          {currentStaff.length} staff members
 
         </div>
 
