@@ -1,6 +1,5 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-
 import {
   MapPin,
   Plus,
@@ -8,1344 +7,680 @@ import {
   Trash2,
   Home,
   Briefcase,
-  CheckCircle,
+  CheckCircle2,
   ArrowLeft,
   X,
+  AlertCircle,
+  Star,
 } from 'lucide-react'
-
 import { useAuth } from '../../hooks/useAuth.js'
-
 import {
-  loadCustomerAddresses,
-  saveCustomerAddresses,
-  normalizeDefaultAddress,
-} from '../../data/customerAddresses.js'
-
-import {
-  loadDeliveryAreas,
-  normalizeLocation,
-  isValidPincode,
-  getDeliveryZoneByDistrict,
-  checkDeliveryAvailability,
-} from '../../data/deliveryAreas.js'
+  addressService,
+  MEGHALAYA_DISTRICTS,
+} from '../../services/addressService.js'
+import { storeSettingsService } from '../../services/storeSettingsService.js'
+import { deliveryAreaService } from '../../services/deliveryAreaService.js'
 
 const inputStyle =
   'w-full bg-cream text-primary-green border border-light-green rounded-lg px-4 py-3 outline-none focus:border-primary-green'
 
-// Create Empty Address Form
-
-function createEmptyForm(isDefault = false) {
-  return {
-    type: 'Home',
-    fullName: '',
-    phone: '',
-    address: '',
-    locality: '',
-    townVillage: '',
-    district: '',
-    state: 'Meghalaya',
-    pincode: '',
-    landmark: '',
-    deliveryInstructions: '',
-    isDefault,
-  }
+const emptyForm = {
+  label: 'Home',
+  recipient_name: '',
+  phone: '',
+  address_line1: '',
+  address_line2: '',
+  locality: '',
+  city: '',
+  district: 'East Khasi Hills',
+  state: 'Meghalaya',
+  postal_code: '',
+  landmark: '',
+  delivery_instructions: '',
+  is_default: false,
 }
 
-// Format Delivery Charge
-
-function formatMoney(value) {
-  return new Intl.NumberFormat('en-IN', {
-    style: 'currency',
-    currency: 'INR',
-  }).format(Number(value))
-}
-
-// Reusable Input Component
-
-function AddressInput({
-  label,
-  name,
-  value,
-  onChange,
-  placeholder,
-  type = 'text',
-  required = false,
-  maxLength,
-  inputMode,
-}) {
-
-  return (
-
-    <label className="block">
-
-      <span className="block font-semibold text-sm mb-2">
-        {label}
-        {required && ' *'}
-      </span>
-
-      <input
-        type={type}
-        name={name}
-        value={value}
-        onChange={onChange}
-        placeholder={placeholder}
-        required={required}
-        maxLength={maxLength}
-        inputMode={inputMode}
-        className={inputStyle}
-      />
-
-    </label>
-
-  )
-
-}
-
-// Reusable Delivery Availability Component
-
-function DeliveryStatus({ result }) {
-
-  if (!result) return null
-
-  return (
-
-    <div
-      className={`rounded-lg border p-4 ${
-        result.available
-          ? 'bg-green-50 border-green-200 text-green-800'
-          : 'bg-amber-50 border-amber-200 text-amber-800'
-      }`}
-    >
-
-      <div className="flex items-center gap-2 font-semibold">
-
-        {result.available ? (
-
-          <CheckCircle size={19} />
-
-        ) : (
-
-          <MapPin size={19} />
-
-        )}
-
-        {result.available
-          ? 'Delivery Available'
-          : 'Delivery Unavailable'}
-
-      </div>
-
-      <p className="text-sm mt-2">
-
-        {result.message}
-
-      </p>
-
-      {result.available && (
-
-        <div className="space-y-1 text-sm mt-3">
-
-          <p>
-            Delivery Zone: {result.zoneName}
-          </p>
-
-          <p>
-            Delivery Area: {result.area.locality}
-          </p>
-
-          <p className="font-semibold">
-            Delivery Charge: {formatMoney(result.deliveryCharge)}
-          </p>
-
-        </div>
-
-      )}
-
-    </div>
-
-  )
-
-}
-
-// Address Book
-
-function AddressBook({ accountId }) {
-
+function Addresses() {
+  const { user } = useAuth()
   const [searchParams] = useSearchParams()
+  const fromCheckout = searchParams.get('from') === 'checkout'
 
-  const fromCheckout =
-    searchParams.get('from') === 'checkout'
+  const [addresses, setAddresses] = useState([])
+  const [storeSettings, setStoreSettings] = useState(null)
+  const [deliveryAreas, setDeliveryAreas] = useState([])
+  const [loading, setLoading] = useState(true)
+  const [pageError, setPageError] = useState('')
+  const [pageSuccess, setPageSuccess] = useState('')
 
-  const [addresses, setAddresses] = useState(
-    () => loadCustomerAddresses(accountId)
-  )
-
-  const [showForm, setShowForm] = useState(false)
-
+  const [showModal, setShowModal] = useState(false)
   const [editingId, setEditingId] = useState(null)
+  const [form, setForm] = useState(emptyForm)
+  const [formError, setFormError] = useState('')
+  const [saving, setSaving] = useState(false)
+  const [busyId, setBusyId] = useState(null)
 
-  const [form, setForm] = useState(createEmptyForm())
+  useEffect(() => {
+    let active = true
+    async function loadData() {
+      if (!user?.id) return
+      try {
+        const [addrList, settings, areasList] = await Promise.all([
+          addressService.listAddresses(user.id),
+          storeSettingsService.getPublicStoreSettings().catch(() => null),
+          deliveryAreaService.listDeliveryAreas().catch(() => []),
+        ])
+        if (active) {
+          setAddresses(addrList)
+          setStoreSettings(settings)
+          setDeliveryAreas(areasList)
+          setPageError('')
+        }
+      } catch (err) {
+        if (active) {
+          setPageError(
+            err instanceof Error ? err.message : 'Unable to load addresses.'
+          )
+        }
+      } finally {
+        if (active) setLoading(false)
+      }
+    }
+    loadData()
+    return () => {
+      active = false
+    }
+  }, [user?.id])
 
-  const [error, setError] = useState('')
-
-  const [message, setMessage] = useState('')
-
-  // Load Current Delivery Areas
-
-  const deliveryAreas = loadDeliveryAreas()
-
-  // Check Delivery Availability While Filling Form
-
-  const formDeliveryStatus =
-    showForm &&
-    form.locality.trim() &&
-    form.townVillage.trim() &&
-    form.district.trim() &&
-    form.state.trim() &&
-    form.pincode.length === 6
-
-      ? checkDeliveryAvailability(form, deliveryAreas)
-
-      : null
-
-  // Handle Form Fields
-
-  const handleChange = (event) => {
-
-    const {
-      name,
-      value,
-      type,
-      checked,
-    } = event.target
-
-    setError('')
-
-    setForm((previous) => ({
-      ...previous,
-
-      [name]:
-        type === 'checkbox'
-          ? checked
-          : name === 'pincode'
-            ? value.replace(/\D/g, '').slice(0, 6)
-            : value,
-    }))
-
-  }
-
-  // Open Add Address Form
-
-  const openAddForm = () => {
-
-    setError('')
-
-    setMessage('')
-
+  const openAddModal = () => {
     setEditingId(null)
-
-    setForm(
-      createEmptyForm(addresses.length === 0)
-    )
-
-    setShowForm(true)
-
-  }
-
-  // Open Edit Address Form
-
-  const openEditForm = (address) => {
-
-    setEditingId(address.id)
-
-    setError('')
-
-    setMessage('')
-
     setForm({
-      ...createEmptyForm(),
-      ...address,
-
-      pincode: String(address.pincode || ''),
-
-      locality: address.locality || '',
-
-      state: address.state || 'Meghalaya',
+      ...emptyForm,
+      is_default: addresses.length === 0,
     })
-
-    setShowForm(true)
-
+    setFormError('')
+    setPageSuccess('')
+    setShowModal(true)
   }
 
-  // Close Address Form
-
-  const closeForm = () => {
-
-    setShowForm(false)
-
-    setEditingId(null)
-
-    setError('')
-
-    setForm(createEmptyForm())
-
+  const openEditModal = (addr) => {
+    setEditingId(addr.id)
+    setForm({
+      label: addr.label || 'Home',
+      recipient_name: addr.recipient_name || '',
+      phone: addr.phone || '',
+      address_line1: addr.address_line1 || '',
+      address_line2: addr.address_line2 || '',
+      locality: addr.locality || '',
+      city: addr.city || '',
+      district: addr.district || '',
+      state: addr.state || 'Meghalaya',
+      postal_code: addr.postal_code || '',
+      landmark: addr.landmark || '',
+      delivery_instructions: addr.delivery_instructions || '',
+      is_default: Boolean(addr.is_default),
+    })
+    setFormError('')
+    setPageSuccess('')
+    setShowModal(true)
   }
 
-  // Save Addresses
-
-  const persistAddresses = (
-    updated,
-    successMessage
-  ) => {
-
-    try {
-
-      const normalized =
-        normalizeDefaultAddress(updated)
-
-      saveCustomerAddresses(
-        accountId,
-        normalized
-      )
-
-      setAddresses(normalized)
-
-      setMessage(successMessage)
-
-      setError('')
-
-      return true
-
-    } catch {
-
-      setError(
-        'Unable to save addresses in this browser.'
-      )
-
-      return false
-
-    }
-
+  const updateField = (field, value) => {
+    setForm((prev) => ({ ...prev, [field]: value }))
   }
 
-  // Save New or Edited Address
-
-  const handleSubmit = (event) => {
-
+  const handleSubmit = async (event) => {
     event.preventDefault()
+    if (saving || !user?.id) return
 
-    setError('')
-
-    setMessage('')
-
-    // Validate Full Name
-
-    if (!form.fullName.trim()) {
-
-      setError('Please enter your full name.')
-
-      return
-
-    }
-
-    // Validate Phone Number
-
-    let phone = form.phone.replace(/\D/g, '')
-
-    if (
-      phone.length === 12 &&
-      phone.startsWith('91')
-    ) {
-
-      phone = phone.slice(2)
-
-    }
-
-    if (!/^\d{10}$/.test(phone)) {
-
-      setError(
-        'Please enter a valid 10-digit phone number.'
+    setSaving(true)
+    setFormError('')
+    try {
+      if (editingId) {
+        await addressService.updateAddress(user.id, editingId, form)
+        setPageSuccess('Delivery address updated successfully.')
+      } else {
+        await addressService.createAddress(user.id, form)
+        setPageSuccess('Delivery address added successfully.')
+      }
+      const updated = await addressService.listAddresses(user.id)
+      setAddresses(updated)
+      setShowModal(false)
+    } catch (err) {
+      setFormError(
+        err instanceof Error ? err.message : 'Unable to save address.'
       )
-
-      return
-
+    } finally {
+      setSaving(false)
     }
-
-    // Validate Detailed Address
-
-    if (!form.address.trim()) {
-
-      setError('Please enter your detailed address.')
-
-      return
-
-    }
-
-    // Validate Locality
-
-    if (!form.locality.trim()) {
-
-      setError('Please enter your locality.')
-
-      return
-
-    }
-
-    // Validate Town or Village
-
-    if (!form.townVillage.trim()) {
-
-      setError('Please enter your town or village.')
-
-      return
-
-    }
-
-    // Validate District
-
-    if (!form.district.trim()) {
-
-      setError('Please enter your district.')
-
-      return
-
-    }
-
-    // Validate State
-
-    if (
-      normalizeLocation(form.state) !== 'meghalaya'
-    ) {
-
-      setError(
-        'Delivery is currently available only within Meghalaya.'
-      )
-
-      return
-
-    }
-
-    // Identify Delivery Zone
-
-    const deliveryZone =
-      getDeliveryZoneByDistrict(form.district)
-
-    if (!deliveryZone) {
-
-      setError(
-        'Please enter a valid district from our configured Meghalaya delivery zones.'
-      )
-
-      return
-
-    }
-
-    // Validate PIN Code Format
-
-    if (!isValidPincode(form.pincode)) {
-
-      setError(
-        'Please enter a valid six-digit PIN code.'
-      )
-
-      return
-
-    }
-
-    // Check Delivery Availability
-
-    const availability =
-      checkDeliveryAvailability(form)
-
-    // Create Address Record
-
-    const newAddress = {
-
-      id: editingId || crypto.randomUUID(),
-
-      type: form.type,
-
-      fullName: form.fullName.trim(),
-
-      phone,
-
-      address: form.address.trim(),
-
-      locality: form.locality.trim(),
-
-      townVillage: form.townVillage.trim(),
-
-      district: form.district.trim(),
-
-      state: 'Meghalaya',
-
-      pincode: form.pincode,
-
-      country: 'India',
-
-      landmark: form.landmark.trim(),
-
-      deliveryInstructions:
-        form.deliveryInstructions.trim(),
-
-      // Automatically Identify Delivery Zone
-
-      zone: deliveryZone.id,
-
-      // Save Area ID Only When Delivery Is Available
-
-      deliveryAreaId: availability.available
-        ? availability.area.id
-        : null,
-
-      isDefault:
-        Boolean(form.isDefault) ||
-        addresses.length === 0,
-
-    }
-
-    let updatedAddresses
-
-    // Update Existing Address
-
-    if (editingId) {
-
-      updatedAddresses = addresses.map(
-        (address) =>
-          address.id === editingId
-            ? newAddress
-            : address
-      )
-
-    } else {
-
-      // Add New Address
-
-      updatedAddresses = [
-        ...addresses,
-        newAddress,
-      ]
-
-    }
-
-    // Ensure Only One Default Address
-
-    if (newAddress.isDefault) {
-
-      updatedAddresses = updatedAddresses.map(
-        (address) => ({
-          ...address,
-
-          isDefault:
-            address.id === newAddress.id,
-        })
-      )
-
-    }
-
-    // Save Address Even If Delivery Is Unavailable
-
-    const saved = persistAddresses(
-      updatedAddresses,
-      editingId
-        ? 'Address updated successfully.'
-        : 'Address added successfully.'
-    )
-
-    if (saved) {
-
-      closeForm()
-
-    }
-
   }
 
-  // Delete Address
+  const handleSetDefault = async (addressId) => {
+    if (!user?.id) return
+    setBusyId(addressId)
+    setPageError('')
+    setPageSuccess('')
+    try {
+      await addressService.setDefaultAddress(user.id, addressId)
+      const updated = await addressService.listAddresses(user.id)
+      setAddresses(updated)
+      setPageSuccess('Default delivery address updated.')
+    } catch (err) {
+      setPageError(
+        err instanceof Error ? err.message : 'Unable to update default address.'
+      )
+    } finally {
+      setBusyId(null)
+    }
+  }
 
-  const handleDelete = (addressId) => {
-
+  const handleDelete = async (addr) => {
+    if (!user?.id) return
     if (
       !window.confirm(
-        'Are you sure you want to delete this address?'
+        `Delete address for "${addr.recipient_name}" (${addr.postal_code})?`
       )
     ) {
-
       return
-
     }
-
-    const updatedAddresses = addresses.filter(
-      (address) => address.id !== addressId
-    )
-
-    const saved = persistAddresses(
-      updatedAddresses,
-      'Address removed successfully.'
-    )
-
-    if (saved && editingId === addressId) {
-
-      closeForm()
-
+    setBusyId(addr.id)
+    setPageError('')
+    setPageSuccess('')
+    try {
+      await addressService.deleteAddress(user.id, addr.id)
+      const updated = await addressService.listAddresses(user.id)
+      setAddresses(updated)
+      setPageSuccess('Address deleted successfully.')
+    } catch (err) {
+      setPageError(
+        err instanceof Error ? err.message : 'Unable to delete address.'
+      )
+    } finally {
+      setBusyId(null)
     }
-
   }
 
-  // Set Default Address
-
-  const handleSetDefault = (addressId) => {
-
-    const updatedAddresses = addresses.map(
-      (address) => ({
-        ...address,
-
-        isDefault: address.id === addressId,
-      })
-    )
-
-    persistAddresses(
-      updatedAddresses,
-      'Default address updated.'
-    )
-
-  }
+  const livePreviewCoverage = storeSettings
+    ? storeSettingsService.evaluateDelivery(
+        form,
+        storeSettings,
+        0,
+        'cod',
+        deliveryAreas
+      )
+    : null
 
   return (
-
-    <div className="max-w-screen-xl mx-auto text-primary-green">
-
-      {/* Back Navigation */}
-
+    <div className="max-w-4xl mx-auto text-primary-green space-y-6">
       <Link
-        to={fromCheckout ? '/checkout' : '/shop'}
-        className="inline-flex items-center gap-2 mb-6 text-secondary-green hover:text-primary-green transition"
+        to={fromCheckout ? '/checkout' : '/profile'}
+        className="inline-flex items-center gap-2 text-secondary-green hover:text-primary-green transition"
       >
-
-        <ArrowLeft size={20} />
-
-        {fromCheckout
-          ? 'Back to Checkout'
-          : 'Continue Shopping'}
-
+        <ArrowLeft size={18} />
+        {fromCheckout ? 'Back to Checkout' : 'Back to My Profile'}
       </Link>
 
-      {/* Page Heading */}
-
-      <div className="flex flex-wrap items-center justify-between gap-4 mb-8">
-
+      <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-
-          <h1 className="text-3xl font-bold">
-
-            My Addresses
-
+          <h1 className="text-3xl font-bold flex items-center gap-2.5">
+            <MapPin size={28} />
+            My Delivery Addresses
           </h1>
-
-          <p className="text-secondary-green mt-2">
-
-            Manage your delivery addresses.
-
+          <p className="text-secondary-green mt-1">
+            Manage saved delivery addresses for faster checkout.
           </p>
-
         </div>
 
         <button
           type="button"
-          onClick={openAddForm}
-          className="flex items-center gap-2 bg-primary-green text-white px-5 py-3 rounded-lg hover:bg-secondary-green transition cursor-pointer"
+          onClick={openAddModal}
+          className="flex items-center gap-2 bg-primary-green text-cream px-5 py-3 rounded-lg font-semibold hover:bg-secondary-green transition cursor-pointer"
         >
-
-          <Plus size={20} />
-
-          Add Address
-
+          <Plus size={19} />
+          Add New Address
         </button>
-
       </div>
 
-      {/* Delivery Coverage Information */}
-
-      <div className="flex items-center gap-3 bg-light-green rounded-xl p-4 mb-6">
-
-        <MapPin size={22} className="shrink-0" />
-
-        <p className="text-sm">
-
-          Delivery is currently available only in
-          registered delivery areas within Meghalaya.
-
-        </p>
-
-      </div>
-
-      {/* Success Message */}
-
-      {message && (
-
-        <div
-          role="status"
-          className="bg-green-100 text-green-700 rounded-lg p-4 flex items-center gap-3 mb-6"
-        >
-
-          <CheckCircle size={20} />
-
-          {message}
-
-        </div>
-
-      )}
-
-      {/* Error Message */}
-
-      {!showForm && error && (
-
+      {pageError && (
         <div
           role="alert"
-          className="bg-red-100 text-red-700 rounded-lg p-4 mb-6"
+          className="bg-red-50 border border-red-200 text-red-700 rounded-xl p-4 flex items-center justify-between gap-3 text-sm"
         >
-
-          {error}
-
-        </div>
-
-      )}
-
-      {/* Address Form */}
-
-      {showForm && (
-
-        <div className="bg-cream border border-light-green rounded-2xl p-6 mb-8">
-
-          <div className="flex items-center justify-between mb-6">
-
-            <h2 className="text-xl font-bold">
-
-              {editingId
-                ? 'Edit Address'
-                : 'Add New Address'}
-
-            </h2>
-
-            <button
-              type="button"
-              onClick={closeForm}
-              aria-label="Close address form"
-              className="p-2 hover:bg-light-green rounded-lg cursor-pointer"
-            >
-
-              <X size={24} />
-
-            </button>
-
-          </div>
-
-          <form
-            onSubmit={handleSubmit}
-            className="space-y-6"
-          >
-
-            {/* Address Type */}
-
-            <div>
-
-              <p className="text-sm font-semibold mb-3">
-
-                Address Type
-
-              </p>
-
-              <div className="flex flex-wrap gap-3">
-
-                {['Home', 'Work', 'Other'].map((type) => (
-
-                  <button
-                    key={type}
-                    type="button"
-                    onClick={() =>
-                      setForm((previous) => ({
-                        ...previous,
-                        type,
-                      }))
-                    }
-                    className={`flex items-center gap-2 px-5 py-3 rounded-lg border transition cursor-pointer ${
-                      form.type === type
-                        ? 'bg-primary-green text-white border-primary-green'
-                        : 'bg-beige border-light-green'
-                    }`}
-                  >
-
-                    {type === 'Home' ? (
-
-                      <Home size={18} />
-
-                    ) : type === 'Work' ? (
-
-                      <Briefcase size={18} />
-
-                    ) : (
-
-                      <MapPin size={18} />
-
-                    )}
-
-                    {type}
-
-                  </button>
-
-                ))}
-
-              </div>
-
-            </div>
-
-            {/* Contact Information */}
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-
-              <AddressInput
-                label="Full Name"
-                name="fullName"
-                value={form.fullName}
-                onChange={handleChange}
-                placeholder="Recipient's full name"
-                required
-              />
-
-              <AddressInput
-                label="Phone Number"
-                name="phone"
-                value={form.phone}
-                onChange={handleChange}
-                placeholder="Enter phone number"
-                type="tel"
-                required
-              />
-
-            </div>
-
-            {/* Delivery Address */}
-
-            <div className="border-t border-light-green pt-6">
-
-              <div className="flex items-center gap-2 mb-5">
-
-                <MapPin size={23} />
-
-                <h3 className="text-lg font-bold">
-
-                  Delivery Address
-
-                </h3>
-
-              </div>
-
-              {/* House Number and Street */}
-
-              <label className="block mb-5">
-
-                <span className="block text-sm font-semibold mb-2">
-
-                  House Number / Building / Street *
-
-                </span>
-
-                <textarea
-                  required
-                  rows="3"
-                  name="address"
-                  value={form.address}
-                  onChange={handleChange}
-                  placeholder="Enter your complete house or street address..."
-                  className={inputStyle}
-                />
-
-              </label>
-
-              {/* Manual Location Fields */}
-
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-
-                <AddressInput
-                  label="Locality"
-                  name="locality"
-                  value={form.locality}
-                  onChange={handleChange}
-                  placeholder="Enter locality or village name"
-                  required
-                />
-
-                <AddressInput
-                  label="Town / Village"
-                  name="townVillage"
-                  value={form.townVillage}
-                  onChange={handleChange}
-                  placeholder="Enter town or village"
-                  required
-                />
-
-                <AddressInput
-                  label="District"
-                  name="district"
-                  value={form.district}
-                  onChange={handleChange}
-                  placeholder="Enter district"
-                  required
-                />
-
-                <AddressInput
-                  label="State"
-                  name="state"
-                  value={form.state}
-                  onChange={handleChange}
-                  placeholder="Enter state"
-                  required
-                />
-
-                <AddressInput
-                  label="PIN Code"
-                  name="pincode"
-                  value={form.pincode}
-                  onChange={handleChange}
-                  placeholder="Enter six-digit PIN code"
-                  maxLength={6}
-                  inputMode="numeric"
-                  required
-                />
-
-                {/* Country */}
-
-                <label className="block">
-
-                  <span className="block text-sm font-semibold mb-2">
-
-                    Country
-
-                  </span>
-
-                  <input
-                    value="India"
-                    readOnly
-                    className={`${inputStyle} bg-beige`}
-                  />
-
-                </label>
-
-              </div>
-
-            </div>
-
-            {/* Delivery Availability Preview */}
-
-            {formDeliveryStatus && (
-
-              <DeliveryStatus
-                result={formDeliveryStatus}
-              />
-
-            )}
-
-            {/* Landmark */}
-
-            <AddressInput
-              label="Nearby Landmark"
-              name="landmark"
-              value={form.landmark}
-              onChange={handleChange}
-              placeholder="Example: Near a church, school or shop"
-            />
-
-            {/* Delivery Instructions */}
-
-            <label className="block">
-
-              <span className="block font-semibold text-sm mb-2">
-
-                Delivery Instructions
-
-              </span>
-
-              <textarea
-                rows="2"
-                name="deliveryInstructions"
-                value={form.deliveryInstructions}
-                onChange={handleChange}
-                placeholder="Example: Please call before delivery."
-                className={inputStyle}
-              />
-
-            </label>
-
-            {/* Default Address */}
-
-            <label className="flex items-center gap-3 cursor-pointer">
-
-              <input
-                type="checkbox"
-                name="isDefault"
-                checked={
-                  form.isDefault ||
-                  addresses.length === 0
-                }
-                disabled={addresses.length === 0}
-                onChange={handleChange}
-                className="w-5 h-5 accent-primary-green"
-              />
-
-              Set as my default delivery address
-
-            </label>
-
-            {/* Form Error */}
-
-            {error && (
-
-              <div
-                role="alert"
-                className="bg-red-100 text-red-700 rounded-lg p-3"
-              >
-
-                {error}
-
-              </div>
-
-            )}
-
-            {/* Form Buttons */}
-
-            <div className="flex justify-end gap-3 border-t border-light-green pt-5">
-
-              <button
-                type="button"
-                onClick={closeForm}
-                className="px-5 py-3 border border-light-green rounded-lg hover:bg-beige cursor-pointer"
-              >
-
-                Cancel
-
-              </button>
-
-              <button
-                type="submit"
-                className="bg-primary-green text-white px-6 py-3 rounded-lg hover:bg-secondary-green transition cursor-pointer"
-              >
-
-                {editingId
-                  ? 'Save Changes'
-                  : 'Save Address'}
-
-              </button>
-
-            </div>
-
-          </form>
-
-        </div>
-
-      )}
-
-      {/* Empty Address State */}
-
-      {!showForm && addresses.length === 0 && (
-
-        <div className="bg-cream border border-light-green rounded-2xl py-20 px-6 text-center">
-
-          <div className="w-24 h-24 mx-auto bg-light-green rounded-full flex items-center justify-center mb-6">
-
-            <MapPin
-              size={45}
-              className="text-secondary-green"
-            />
-
-          </div>
-
-          <h2 className="text-2xl font-bold">
-
-            No Saved Addresses
-
-          </h2>
-
-          <p className="text-secondary-green mt-3">
-
-            Add your delivery address to make checkout
-            faster and easier.
-
-          </p>
-
+          <span className="flex items-center gap-2">
+            <AlertCircle size={18} />
+            {pageError}
+          </span>
           <button
             type="button"
-            onClick={openAddForm}
-            className="bg-primary-green text-white px-6 py-3 rounded-lg mt-6 hover:bg-secondary-green transition cursor-pointer"
+            onClick={() => setPageError('')}
+            aria-label="Dismiss error"
+            className="cursor-pointer"
           >
-
-            Add Delivery Address
-
+            <X size={16} />
           </button>
-
         </div>
-
       )}
 
-      {/* Saved Addresses */}
+      {pageSuccess && (
+        <div
+          role="status"
+          className="bg-light-green text-primary-green rounded-xl p-4 flex items-center justify-between gap-3 text-sm font-medium"
+        >
+          <span className="flex items-center gap-2">
+            <CheckCircle2 size={18} />
+            {pageSuccess}
+          </span>
+          <button
+            type="button"
+            onClick={() => setPageSuccess('')}
+            aria-label="Dismiss success"
+            className="cursor-pointer"
+          >
+            <X size={16} />
+          </button>
+        </div>
+      )}
 
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+      {loading ? (
+        <div className="bg-cream border border-light-green rounded-2xl p-12 text-center text-secondary-green">
+          Loading saved addresses...
+        </div>
+      ) : addresses.length === 0 ? (
+        <div className="bg-cream border border-light-green rounded-2xl py-16 px-6 text-center space-y-4">
+          <div className="w-16 h-16 mx-auto rounded-full bg-light-green flex items-center justify-center text-secondary-green">
+            <MapPin size={30} />
+          </div>
+          <h2 className="text-xl font-bold">No Saved Addresses Yet</h2>
+          <p className="text-sm text-secondary-green max-w-md mx-auto">
+            Add your Meghalaya delivery address so you can place orders smoothly
+            at checkout.
+          </p>
+          <button
+            type="button"
+            onClick={openAddModal}
+            className="inline-flex items-center gap-2 bg-primary-green text-cream px-5 py-3 rounded-lg font-semibold hover:bg-secondary-green transition cursor-pointer"
+          >
+            <Plus size={18} />
+            Add Your First Address
+          </button>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+          {addresses.map((addr) => {
+            const coverage = storeSettings
+              ? storeSettingsService.evaluateDelivery(
+                  addr,
+                  storeSettings,
+                  0,
+                  'cod',
+                  deliveryAreas
+                )
+              : null
 
-        {addresses.map((address) => {
+            return (
+              <div
+                key={addr.id}
+                className={`bg-cream rounded-2xl border p-5 flex flex-col justify-between gap-4 ${
+                  addr.is_default
+                    ? 'border-primary-green ring-1 ring-primary-green'
+                    : 'border-light-green'
+                }`}
+              >
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1 rounded-full bg-light-green text-primary-green">
+                      {addr.label === 'Work' ? (
+                        <Briefcase size={13} />
+                      ) : (
+                        <Home size={13} />
+                      )}
+                      {addr.label || 'Home'}
+                    </span>
 
-          // Check Current Availability Instead of Using Old Charges
-
-          const availability =
-            checkDeliveryAvailability(
-              address,
-              deliveryAreas
-            )
-
-          return (
-
-            <div
-              key={address.id}
-              className={`bg-cream border rounded-2xl p-6 ${
-                address.isDefault
-                  ? 'border-primary-green'
-                  : 'border-light-green'
-              }`}
-            >
-
-              {/* Address Heading */}
-
-              <div className="flex items-center justify-between gap-3 mb-5">
-
-                <div className="flex items-center gap-3">
-
-                  <div className="bg-light-green p-3 rounded-lg">
-
-                    {address.type === 'Home' ? (
-
-                      <Home size={23} />
-
-                    ) : address.type === 'Work' ? (
-
-                      <Briefcase size={23} />
-
-                    ) : (
-
-                      <MapPin size={23} />
-
+                    {addr.is_default && (
+                      <span className="inline-flex items-center gap-1 text-xs font-semibold px-2.5 py-1 rounded-full bg-primary-green text-cream">
+                        <Star size={12} fill="currentColor" />
+                        Default
+                      </span>
                     )}
-
                   </div>
 
-                  <h2 className="text-lg font-bold">
+                  <h3 className="font-bold text-lg">{addr.recipient_name}</h3>
+                  <p className="text-sm text-secondary-green">{addr.phone}</p>
 
-                    {address.type}
+                  <p className="text-sm leading-relaxed">
+                    {addr.address_line1}
+                    {addr.address_line2 ? `, ${addr.address_line2}` : ''}
+                    {addr.locality ? `, ${addr.locality}` : ''}
+                    <br />
+                    {addr.city}
+                    {addr.district ? `, ${addr.district}` : ''}, {addr.state} –{' '}
+                    {addr.postal_code}
+                    {addr.landmark ? (
+                      <>
+                        <br />
+                        <span className="text-secondary-green">
+                          Landmark: {addr.landmark}
+                        </span>
+                      </>
+                    ) : null}
+                  </p>
 
-                  </h2>
-
+                  {coverage && (
+                    <p
+                      className={`text-xs rounded-lg px-3 py-2 ${
+                        coverage.available
+                          ? 'bg-green-50 text-green-800 border border-green-200'
+                          : 'bg-amber-50 text-amber-800 border border-amber-200'
+                      }`}
+                    >
+                      {coverage.message}
+                    </p>
+                  )}
                 </div>
 
-                {address.isDefault && (
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-light-green">
+                  {!addr.is_default ? (
+                    <button
+                      type="button"
+                      disabled={busyId === addr.id}
+                      onClick={() => handleSetDefault(addr.id)}
+                      className="text-xs font-semibold text-primary-green underline cursor-pointer disabled:opacity-50"
+                    >
+                      Set as Default
+                    </button>
+                  ) : (
+                    <span className="text-xs text-secondary-green">
+                      Default delivery address
+                    </span>
+                  )}
 
-                  <span className="bg-light-green text-xs font-semibold px-3 py-1.5 rounded-full">
-
-                    Default
-
-                  </span>
-
-                )}
-
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => openEditModal(addr)}
+                      aria-label="Edit address"
+                      className="p-2 rounded-lg bg-light-green text-primary-green cursor-pointer"
+                    >
+                      <Pencil size={16} />
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busyId === addr.id}
+                      onClick={() => handleDelete(addr)}
+                      aria-label="Delete address"
+                      className="p-2 rounded-lg bg-red-50 border border-red-200 text-red-600 cursor-pointer disabled:opacity-50"
+                    >
+                      <Trash2 size={16} />
+                    </button>
+                  </div>
+                </div>
               </div>
+            )
+          })}
+        </div>
+      )}
 
-              {/* Saved Address Information */}
-
-              <h3 className="font-bold mb-2">
-
-                {address.fullName}
-
-              </h3>
-
-              <div className="text-sm text-secondary-green leading-relaxed">
-
-                <p className="whitespace-pre-wrap">
-
-                  {address.address}
-
-                </p>
-
-                <p>
-
-                  {[
-                    ...new Set(
-                      [
-                        address.locality,
-                        address.townVillage,
-                        address.district,
-                      ].filter(Boolean)
-                    ),
-                  ].join(', ')}
-
-                </p>
-
-                <p>
-
-                  {address.state} - {address.pincode}
-
-                </p>
-
-                <p>
-
-                  {address.country || 'India'}
-
-                </p>
-
-                <p className="mt-3 text-primary-green">
-
-                  Phone: +91 {address.phone}
-
-                </p>
-
-                {address.landmark && (
-
-                  <p className="mt-2">
-
-                    <span className="font-medium">
-
-                      Landmark:
-
-                    </span>{' '}
-
-                    {address.landmark}
-
-                  </p>
-
-                )}
-
-                {address.deliveryInstructions && (
-
-                  <p className="mt-2">
-
-                    <span className="font-medium">
-
-                      Instructions:
-
-                    </span>{' '}
-
-                    {address.deliveryInstructions}
-
-                  </p>
-
-                )}
-
-              </div>
-
-              {/* Delivery Availability */}
-
-              <div className="mt-5">
-
-                <DeliveryStatus
-                  result={availability}
-                />
-
-              </div>
-
-              {/* Address Actions */}
-
-              <div className="flex flex-wrap gap-3 mt-5 pt-5 border-t border-light-green">
-
-                {!address.isDefault && (
-
-                  <button
-                    type="button"
-                    onClick={() =>
-                      handleSetDefault(address.id)
-                    }
-                    className="text-sm px-3 py-2 border border-light-green rounded-lg hover:bg-light-green cursor-pointer"
-                  >
-
-                    Set as Default
-
-                  </button>
-
-                )}
-
-                <button
-                  type="button"
-                  onClick={() =>
-                    openEditForm(address)
-                  }
-                  className="flex items-center gap-2 bg-light-green p-2.5 rounded-lg cursor-pointer"
-                >
-
-                  <Pencil size={17} />
-
-                  Edit
-
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() =>
-                    handleDelete(address.id)
-                  }
-                  className="flex items-center gap-2 bg-red-100 text-red-600 p-2.5 rounded-lg cursor-pointer"
-                >
-
-                  <Trash2 size={17} />
-
-                  Delete
-
-                </button>
-
-              </div>
-
+      {/* Add / Edit Address Modal */}
+      {showModal && (
+        <div className="fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-4">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="address-modal-title"
+            className="bg-cream w-full max-w-2xl rounded-2xl shadow-xl p-6 max-h-[90vh] overflow-y-auto"
+          >
+            <div className="flex items-center justify-between mb-5">
+              <h2 id="address-modal-title" className="text-2xl font-bold">
+                {editingId ? 'Edit Delivery Address' : 'Add Delivery Address'}
+              </h2>
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() => setShowModal(false)}
+                aria-label="Close modal"
+                className="cursor-pointer"
+              >
+                <X size={24} />
+              </button>
             </div>
 
-          )
+            <form onSubmit={handleSubmit} className="space-y-4">
+              <div className="flex gap-2">
+                {['Home', 'Work', 'Other'].map((labelOpt) => (
+                  <button
+                    key={labelOpt}
+                    type="button"
+                    onClick={() => updateField('label', labelOpt)}
+                    className={`px-4 py-2 rounded-lg text-sm font-semibold border cursor-pointer ${
+                      form.label === labelOpt
+                        ? 'bg-primary-green text-cream border-primary-green'
+                        : 'bg-beige text-primary-green border-light-green'
+                    }`}
+                  >
+                    {labelOpt}
+                  </button>
+                ))}
+              </div>
 
-        })}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-sm font-semibold mb-1.5">
+                    Full Name *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={form.recipient_name}
+                    onChange={(e) =>
+                      updateField('recipient_name', e.target.value)
+                    }
+                    placeholder="e.g. Banshan Nongrum"
+                    className={inputStyle}
+                  />
+                </div>
 
-      </div>
+                <div>
+                  <label className="block text-sm font-semibold mb-1.5">
+                    Phone Number *
+                  </label>
+                  <input
+                    type="tel"
+                    required
+                    maxLength={20}
+                    value={form.phone}
+                    onChange={(e) => updateField('phone', e.target.value)}
+                    placeholder="e.g. +91 98765 43210"
+                    className={inputStyle}
+                  />
+                </div>
+              </div>
 
+              <div>
+                <label className="block text-sm font-semibold mb-1.5">
+                  Address Line 1 *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={form.address_line1}
+                  onChange={(e) => updateField('address_line1', e.target.value)}
+                  placeholder="House no., building, street"
+                  className={inputStyle}
+                />
+              </div>
+
+              <div>
+                <label className="block text-sm font-semibold mb-1.5">
+                  Address Line 2 (Optional)
+                </label>
+                <input
+                  type="text"
+                  value={form.address_line2}
+                  onChange={(e) => updateField('address_line2', e.target.value)}
+                  placeholder="Apartment, floor, compound"
+                  className={inputStyle}
+                />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-sm font-semibold mb-1.5">
+                    Locality / Village *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={form.locality}
+                    onChange={(e) => updateField('locality', e.target.value)}
+                    placeholder="e.g. Laitumkhrah"
+                    className={inputStyle}
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-sm font-semibold mb-1.5">
+                    City / Town *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={form.city}
+                    onChange={(e) => updateField('city', e.target.value)}
+                    placeholder="e.g. Shillong"
+                    className={inputStyle}
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <div>
+                  <label className="block text-sm font-semibold mb-1.5">
+                    District *
+                  </label>
+                  <select
+                    required
+                    value={form.district}
+                    onChange={(e) => updateField('district', e.target.value)}
+                    className={inputStyle}
+                  >
+                    <option value="">Select District</option>
+                    {MEGHALAYA_DISTRICTS.map((dist) => (
+                      <option key={dist} value={dist}>
+                        {dist}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-sm font-semibold mb-1.5">
+                    State *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={form.state}
+                    onChange={(e) => updateField('state', e.target.value)}
+                    placeholder="Meghalaya"
+                    className={inputStyle}
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-sm font-semibold mb-1.5">
+                    PIN Code *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    inputMode="numeric"
+                    maxLength={6}
+                    value={form.postal_code}
+                    onChange={(e) =>
+                      updateField(
+                        'postal_code',
+                        e.target.value.replace(/\D/g, '').slice(0, 6)
+                      )
+                    }
+                    placeholder="793001"
+                    className={inputStyle}
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-sm font-semibold mb-1.5">
+                  Landmark (Optional)
+                </label>
+                <input
+                  type="text"
+                  value={form.landmark}
+                  onChange={(e) => updateField('landmark', e.target.value)}
+                  placeholder="Near church, school, or junction"
+                  className={inputStyle}
+                />
+              </div>
+
+              {livePreviewCoverage && (
+                <div
+                  className={`rounded-lg border p-3 text-xs ${
+                    livePreviewCoverage.available
+                      ? 'bg-green-50 border-green-200 text-green-800'
+                      : 'bg-amber-50 border-amber-200 text-amber-800'
+                  }`}
+                >
+                  {livePreviewCoverage.message}
+                </div>
+              )}
+
+              <label className="flex items-center gap-2.5 cursor-pointer pt-1">
+                <input
+                  type="checkbox"
+                  checked={form.is_default}
+                  onChange={(e) => updateField('is_default', e.target.checked)}
+                  className="h-4 w-4 accent-primary-green"
+                />
+                <span className="text-sm font-medium">
+                  Set as default delivery address
+                </span>
+              </label>
+
+              {formError && (
+                <div
+                  role="alert"
+                  className="bg-red-50 border border-red-200 text-red-700 rounded-lg p-3 text-sm font-medium"
+                >
+                  {formError}
+                </div>
+              )}
+
+              <div className="flex justify-end gap-3 pt-4 border-t border-light-green">
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={() => setShowModal(false)}
+                  className="border border-light-green rounded-lg px-5 py-3 cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={saving}
+                  className="bg-primary-green text-cream rounded-lg px-5 py-3 font-semibold hover:bg-secondary-green cursor-pointer disabled:opacity-50"
+                >
+                  {saving
+                    ? 'Saving...'
+                    : editingId
+                      ? 'Update Address'
+                      : 'Save Address'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
-
   )
-
-}
-
-// Main Addresses Component
-
-function Addresses() {
-
-  const { user, session, profile } = useAuth()
-
-  const accountId =
-    user?.id ||
-    session?.user?.id ||
-    profile?.user_id ||
-    profile?.id
-
-  if (!accountId) {
-
-    return (
-
-      <div className="bg-cream border border-light-green rounded-xl p-8 text-center text-primary-green">
-
-        Unable to identify your account.
-        Please sign in again.
-
-      </div>
-
-    )
-
-  }
-
-  return (
-
-    <AddressBook
-      key={accountId}
-      accountId={accountId}
-    />
-
-  )
-
 }
 
 export default Addresses

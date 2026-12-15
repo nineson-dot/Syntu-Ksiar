@@ -223,22 +223,22 @@ function AccountSettingsPage({ accountId }) {
 
             </div>
 
-            <button
-              type="button"
-              disabled
-              className="border border-light-green rounded-lg px-5 py-2.5 text-sm opacity-50 cursor-not-allowed"
+            <Link
+              to="/profile#security"
+              className="inline-flex items-center gap-2 border border-light-green rounded-lg px-5 py-2.5 text-sm hover:bg-light-green transition"
             >
 
               Change Password
 
-            </button>
+              <ChevronRight size={17} />
+
+            </Link>
 
           </div>
 
           <p className="text-xs text-secondary-green mt-4">
 
-            Password changes will be available
-            after secure authentication integration.
+            Update your password securely on your profile page.
 
           </p>
 

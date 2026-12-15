@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
-import { Eye, EyeOff, LogIn, Sprout } from 'lucide-react'
+import { ArrowLeft, Eye, EyeOff, LogIn, Sprout } from 'lucide-react'
 import { authService } from '../../services/authService.js'
+import { validateEmailAddress } from '../../lib/passwordUtils.js'
 
 const inputStyle =
   'w-full border border-light-green rounded-lg px-4 py-3 bg-cream text-primary-green outline-none focus:border-primary-green'
@@ -21,8 +22,9 @@ function Login() {
     setError('')
 
     const trimmedEmail = email.trim()
-    if (!trimmedEmail) {
-      setError('Please enter your email address.')
+    const emailErr = validateEmailAddress(trimmedEmail)
+    if (emailErr) {
+      setError(emailErr)
       return
     }
     if (!password) {
@@ -32,18 +34,20 @@ function Login() {
 
     setSubmitting(true)
     try {
-      const { profile } = await authService.login({
+      const { profile } = await authService.loginCustomer({
         email: trimmedEmail,
         password,
       })
 
       const redirectFrom = location.state?.from
-      if (profile.role === 'admin') {
-        navigate('/admin', { replace: true })
-      } else if (profile.role === 'delivery_staff') {
+      if (profile.role === 'delivery_staff') {
         navigate('/delivery', { replace: true })
       } else {
-        navigate(redirectFrom || '/profile', { replace: true })
+        const safeCustomerTarget =
+          redirectFrom && !redirectFrom.startsWith('/admin')
+            ? redirectFrom
+            : '/'
+        navigate(safeCustomerTarget, { replace: true })
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to sign in.')
@@ -55,6 +59,16 @@ function Login() {
   return (
     <div className="min-h-screen bg-beige flex items-center justify-center p-4 sm:p-6">
       <div className="w-full max-w-md bg-cream border border-light-green rounded-2xl shadow-sm p-6 sm:p-8 space-y-6">
+        <div className="flex items-center justify-between">
+          <Link
+            to="/"
+            className="inline-flex items-center gap-1.5 text-xs font-medium text-secondary-green hover:text-primary-green"
+          >
+            <ArrowLeft size={15} />
+            Back to Storefront
+          </Link>
+        </div>
+
         <div className="text-center space-y-2">
           <div className="w-14 h-14 mx-auto rounded-2xl bg-primary-green text-cream flex items-center justify-center">
             <Sprout size={30} />
@@ -63,7 +77,7 @@ function Login() {
             Syntu Ksiar
           </h1>
           <p className="text-sm text-secondary-green">
-            Sign in to your account to manage your profile and orders.
+            Sign in to your customer account to browse, save, and order plants.
           </p>
         </div>
 
@@ -89,12 +103,20 @@ function Login() {
           </div>
 
           <div>
-            <label
-              htmlFor="login-password"
-              className="block text-sm font-semibold mb-1.5"
-            >
-              Password
-            </label>
+            <div className="flex items-center justify-between mb-1.5">
+              <label
+                htmlFor="login-password"
+                className="block text-sm font-semibold"
+              >
+                Password
+              </label>
+              <Link
+                to="/forgot-password"
+                className="text-xs font-semibold text-primary-green hover:underline"
+              >
+                Forgot password?
+              </Link>
+            </div>
             <div className="relative">
               <input
                 id="login-password"

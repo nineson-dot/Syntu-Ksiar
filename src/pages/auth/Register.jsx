@@ -1,7 +1,21 @@
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { CheckCircle2, Eye, EyeOff, Sprout, UserPlus } from 'lucide-react'
+import {
+  ArrowLeft,
+  CheckCircle2,
+  Eye,
+  EyeOff,
+  Sprout,
+  UserPlus,
+  X,
+} from 'lucide-react'
 import { authService } from '../../services/authService.js'
+import {
+  evaluatePasswordStrength,
+  validateEmailAddress,
+  validatePhoneNumber,
+} from '../../lib/passwordUtils.js'
+import { PasswordStrengthMeter } from '../../components/auth/PasswordStrengthMeter.jsx'
 
 const inputStyle =
   'w-full border border-light-green rounded-lg px-4 py-3 bg-cream text-primary-green outline-none focus:border-primary-green'
@@ -15,9 +29,11 @@ function Register() {
     phone: '',
     password: '',
     confirmPassword: '',
+    acceptedTerms: false,
   })
   const [showPassword, setShowPassword] = useState(false)
   const [showConfirmPassword, setShowConfirmPassword] = useState(false)
+  const [showTermsModal, setShowTermsModal] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState('')
   const [successMessage, setSuccessMessage] = useState('')
@@ -35,20 +51,38 @@ function Register() {
     const email = form.email.trim()
     const phone = form.phone.trim()
 
-    if (!fullName) {
-      setError('Please enter your full name.')
+    if (!fullName || fullName.length < 2) {
+      setError('Please enter your full name (at least 2 characters).')
       return
     }
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-      setError('Please enter a valid email address.')
+
+    const emailError = validateEmailAddress(email)
+    if (emailError) {
+      setError(emailError)
       return
     }
-    if (form.password.length < 8) {
-      setError('Password must be at least 8 characters long.')
+
+    const phoneError = validatePhoneNumber(phone)
+    if (phoneError) {
+      setError(phoneError)
       return
     }
+
+    const strength = evaluatePasswordStrength(form.password)
+    if (!strength.isStrongEnough) {
+      setError(
+        'Password must be at least 8 characters and include uppercase, lowercase, and a number.'
+      )
+      return
+    }
+
     if (form.password !== form.confirmPassword) {
       setError('Passwords do not match.')
+      return
+    }
+
+    if (!form.acceptedTerms) {
+      setError('Please accept the Terms and Conditions to create an account.')
       return
     }
 
@@ -63,7 +97,7 @@ function Register() {
 
       if (requiresEmailConfirmation) {
         setSuccessMessage(
-          'Account created! Please check your email to verify your address before signing in.'
+          'Account created! Please check your email inbox to verify your address before signing in.'
         )
         setForm({
           fullName: '',
@@ -71,10 +105,11 @@ function Register() {
           phone: '',
           password: '',
           confirmPassword: '',
+          acceptedTerms: false,
         })
       } else {
         setSuccessMessage('Account created successfully! Redirecting...')
-        navigate('/profile', { replace: true })
+        navigate('/', { replace: true })
       }
     } catch (err) {
       setError(
@@ -88,6 +123,16 @@ function Register() {
   return (
     <div className="min-h-screen bg-beige flex items-center justify-center p-4 sm:p-6">
       <div className="w-full max-w-md bg-cream border border-light-green rounded-2xl shadow-sm p-6 sm:p-8 space-y-6">
+        <div className="flex items-center justify-between">
+          <Link
+            to="/"
+            className="inline-flex items-center gap-1.5 text-xs font-medium text-secondary-green hover:text-primary-green"
+          >
+            <ArrowLeft size={15} />
+            Back to Storefront
+          </Link>
+        </div>
+
         <div className="text-center space-y-2">
           <div className="w-14 h-14 mx-auto rounded-2xl bg-primary-green text-cream flex items-center justify-center">
             <Sprout size={30} />
@@ -147,12 +192,13 @@ function Register() {
               htmlFor="register-phone"
               className="block text-sm font-semibold mb-1.5"
             >
-              Phone Number (Optional)
+              Phone Number *
             </label>
             <input
               id="register-phone"
               type="tel"
               autoComplete="tel"
+              required
               maxLength={20}
               placeholder="e.g. +91 98765 43210"
               value={form.phone}
@@ -176,7 +222,7 @@ function Register() {
                 autoComplete="new-password"
                 required
                 minLength={8}
-                placeholder="At least 8 characters"
+                placeholder="Create a strong password"
                 value={form.password}
                 onChange={(e) => updateField('password', e.target.value)}
                 disabled={submitting}
@@ -191,6 +237,7 @@ function Register() {
                 {showPassword ? <EyeOff size={20} /> : <Eye size={20} />}
               </button>
             </div>
+            <PasswordStrengthMeter password={form.password} />
           </div>
 
           <div>
@@ -225,6 +272,32 @@ function Register() {
                 {showConfirmPassword ? <EyeOff size={20} /> : <Eye size={20} />}
               </button>
             </div>
+          </div>
+
+          {/* Terms and Conditions */}
+          <div className="flex items-start gap-2.5 pt-1">
+            <input
+              id="register-terms"
+              type="checkbox"
+              checked={form.acceptedTerms}
+              onChange={(e) => updateField('acceptedTerms', e.target.checked)}
+              disabled={submitting}
+              className="mt-1 h-4 w-4 rounded border-light-green accent-primary-green cursor-pointer"
+            />
+            <label
+              htmlFor="register-terms"
+              className="text-xs text-secondary-green leading-relaxed cursor-pointer"
+            >
+              I agree to Syntu Ksiar&apos;s{' '}
+              <button
+                type="button"
+                onClick={() => setShowTermsModal(true)}
+                className="font-semibold text-primary-green underline cursor-pointer"
+              >
+                Terms &amp; Conditions
+              </button>{' '}
+              and Privacy Policy.
+            </label>
           </div>
 
           {error && (
@@ -266,6 +339,63 @@ function Register() {
           </Link>
         </div>
       </div>
+
+      {/* Terms & Conditions Modal */}
+      {showTermsModal && (
+        <div className="fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-4">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="terms-modal-title"
+            className="bg-cream border border-light-green rounded-2xl shadow-xl p-6 max-w-md w-full space-y-4 max-h-[85vh] overflow-y-auto"
+          >
+            <div className="flex items-center justify-between">
+              <h2
+                id="terms-modal-title"
+                className="text-xl font-bold text-primary-green"
+              >
+                Terms &amp; Conditions
+              </h2>
+              <button
+                type="button"
+                onClick={() => setShowTermsModal(false)}
+                aria-label="Close terms"
+                className="cursor-pointer"
+              >
+                <X size={20} />
+              </button>
+            </div>
+            <div className="text-sm text-secondary-green space-y-3 leading-relaxed">
+              <p>
+                By creating a Syntu Ksiar customer account, you agree to provide
+                accurate contact and delivery information so your plant and
+                flower orders can be fulfilled reliably.
+              </p>
+              <p>
+                Your credentials are securely handled through Supabase
+                Authentication. You are responsible for keeping your password
+                confidential.
+              </p>
+              <p>
+                Syntu Ksiar uses your profile information strictly to manage
+                your orders, delivery updates, and customer support.
+              </p>
+            </div>
+            <div className="flex justify-end pt-2">
+              <button
+                type="button"
+                onClick={() => {
+                  updateField('acceptedTerms', true)
+                  setShowTermsModal(false)
+                }}
+                className="bg-primary-green text-cream px-5 py-2.5 rounded-lg text-sm font-semibold hover:bg-secondary-green cursor-pointer"
+              >
+                Accept &amp; Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   )
 }

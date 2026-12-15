@@ -15,14 +15,12 @@ import {
 import {
   DELIVERY_ZONES,
   DELIVERY_DISTRICTS,
-  loadDeliveryAreas,
-  saveDeliveryAreas,
-  getPincodeDeliveryAreas,
   getDeliveryZoneByDistrict,
   getZoneName,
   normalizeDistrict,
   isValidPincode,
 } from '../../data/deliveryAreas.js'
+import { deliveryAreaService } from '../../services/deliveryAreaService.js'
 
 // =========================================
 // COMMON STYLES
@@ -174,6 +172,7 @@ function AreaForm({ area, onSave, onClose }) {
   })
 
   const [error, setError] = useState('')
+  const [submitting, setSubmitting] = useState(false)
 
   // Automatically Determine Delivery Zone
 
@@ -193,8 +192,9 @@ function AreaForm({ area, onSave, onClose }) {
 
   // Handle Save
 
-  function handleSubmit(event) {
+  async function handleSubmit(event) {
     event.preventDefault()
+    if (submitting) return
 
     setError('')
 
@@ -236,17 +236,22 @@ function AreaForm({ area, onSave, onClose }) {
       return
     }
 
-    const saveError = onSave({
-      zone: selectedZone.id,
-      district: form.district,
-      hub,
-      pincode,
-      deliveryCharge: charge,
-      active: form.active,
-    })
+    setSubmitting(true)
+    try {
+      const saveError = await onSave({
+        zone: selectedZone.id,
+        district: form.district,
+        hub,
+        pincode,
+        deliveryCharge: charge,
+        active: form.active,
+      })
 
-    if (saveError) {
-      setError(saveError)
+      if (saveError) {
+        setError(saveError)
+      }
+    } finally {
+      setSubmitting(false)
     }
   }
 
@@ -418,8 +423,8 @@ function AreaForm({ area, onSave, onClose }) {
 // =========================================
 
 function DeliveryAreas() {
-  const [areas, setAreas] =
-    useState(loadDeliveryAreas)
+  const [areas, setAreas] = useState([])
+  const [loading, setLoading] = useState(true)
 
   const [search, setSearch] =
     useState('')
@@ -436,15 +441,39 @@ function DeliveryAreas() {
   const [message, setMessage] =
     useState('')
 
+  useEffect(() => {
+    let active = true
+    async function loadAreas() {
+      try {
+        const data = await deliveryAreaService.listDeliveryAreas()
+        if (active) {
+          setAreas(data)
+        }
+      } catch (err) {
+        if (active) {
+          setMessage(
+            err instanceof Error
+              ? err.message
+              : 'Unable to load delivery areas.'
+          )
+        }
+      } finally {
+        if (active) setLoading(false)
+      }
+    }
+    loadAreas()
+    return () => {
+      active = false
+    }
+  }, [])
+
   // Get Only PIN-Based Delivery Areas
 
-  const deliveryAreas =
-    getPincodeDeliveryAreas(areas)
+  const deliveryAreas = areas
 
   // Previously Saved Delivery Records
 
-  const legacyCount =
-    areas.length - deliveryAreas.length
+  const legacyCount = 0
 
   // Selected Area for Editing
 
@@ -482,80 +511,35 @@ function DeliveryAreas() {
   ]
 
   // =========================================
-  // SAVE DATA TO LOCAL STORAGE
+  // ADD OR EDIT DELIVERY AREA (SUPABASE)
   // =========================================
 
-  function commitAreas(
-    updatedAreas,
-    successMessage
-  ) {
-    try {
-      saveDeliveryAreas(updatedAreas)
-
-      setAreas(updatedAreas)
-
-      setMessage(successMessage)
-
-      return null
-    } catch {
-      return 'Unable to save delivery areas in this browser.'
-    }
-  }
-
-  // =========================================
-  // ADD OR EDIT DELIVERY AREA
-  // =========================================
-
-  function saveArea(form) {
-    const latestAreas = loadDeliveryAreas()
-
-    const currentPinAreas =
-      getPincodeDeliveryAreas(latestAreas)
-
+  async function saveArea(form) {
     const existingArea =
       modal?.type === 'edit'
-        ? currentPinAreas.find(
-            (area) => area.id === modal.id
-          )
+        ? deliveryAreas.find((area) => area.id === modal.id)
         : null
 
-    // Verify Existing Area
-
-    if (
-      modal?.type === 'edit' &&
-      !existingArea
-    ) {
+    if (modal?.type === 'edit' && !existingArea) {
       return 'This delivery area no longer exists.'
     }
 
-    // Prevent Duplicate District and PIN Code
-
-    const duplicate = currentPinAreas.some(
+    const duplicate = deliveryAreas.some(
       (area) =>
         area.id !== existingArea?.id &&
-        normalizeDistrict(area.district) ===
-          normalizeDistrict(form.district) &&
-        String(area.pincode ?? '').trim() ===
-          form.pincode
+        normalizeDistrict(area.district) === normalizeDistrict(form.district) &&
+        String(area.pincode ?? '').trim() === form.pincode
     )
 
     if (duplicate) {
       return 'This PIN code is already registered for the selected district.'
     }
 
-    // Check Whether District or PIN Code Has Changed
-
     const coverageChanged =
       Boolean(existingArea) &&
-      (
-        normalizeDistrict(existingArea.district) !==
-          normalizeDistrict(form.district) ||
-
-        String(existingArea.pincode).trim() !==
-          form.pincode
-      )
-
-    // Preserve Old References
+      (normalizeDistrict(existingArea.district) !==
+        normalizeDistrict(form.district) ||
+        String(existingArea.pincode).trim() !== form.pincode)
 
     if (coverageChanged) {
       const confirmed = window.confirm(
@@ -567,224 +551,86 @@ function DeliveryAreas() {
       }
     }
 
-    // Generate Delivery Area ID
+    try {
+      let successMessage
 
-    const numbers = latestAreas
-      .map((area) => {
-        const match = String(
-          area?.id ?? ''
-        ).match(/^AREA-(\d+)$/)
+      if (!existingArea) {
+        await deliveryAreaService.createDeliveryArea(form)
+        successMessage = 'Delivery area added successfully.'
+      } else if (coverageChanged) {
+        await deliveryAreaService.replaceDeliveryArea(existingArea.id, form)
+        successMessage =
+          'New delivery coverage saved. Previous area deactivated.'
+      } else {
+        await deliveryAreaService.updateDeliveryArea(existingArea.id, form)
+        successMessage = 'Delivery area updated successfully.'
+      }
 
-        return match
-          ? Number(match[1])
-          : 0
-      })
-      .filter(Number.isSafeInteger)
-
-    const nextNumber =
-      Math.max(1000, ...numbers) + 1
-
-    // Prepare Delivery Area
-
-    const newArea = {
-      id:
-        existingArea && !coverageChanged
-          ? existingArea.id
-          : `AREA-${nextNumber}`,
-
-      coverageType: 'pincode',
-
-      state: 'Meghalaya',
-
-      zone: form.zone,
-
-      district: form.district,
-
-      hub: form.hub,
-
-      pincode: form.pincode,
-
-      deliveryCharge: form.deliveryCharge,
-
-      active: form.active === true,
-
-      // Compatibility with Existing Modules
-
-      settlementType: 'pincode',
-
-      townVillage: form.hub,
-
-      locality: '',
+      const refreshed = await deliveryAreaService.listDeliveryAreas()
+      setAreas(refreshed)
+      setMessage(successMessage)
+      setModal(null)
+      return null
+    } catch (err) {
+      return err instanceof Error
+        ? err.message
+        : 'Unable to save delivery area.'
     }
-
-    let updatedAreas
-
-    let successMessage
-
-    // Add New Area
-
-    if (!existingArea) {
-      updatedAreas = [
-        ...latestAreas,
-        newArea,
-      ]
-
-      successMessage =
-        'Delivery area added successfully.'
-
-    } else if (coverageChanged) {
-
-      // Keep Previous Area for Existing References
-
-      updatedAreas = [
-        ...latestAreas.map((area) =>
-          area.id === existingArea.id
-            ? {
-                ...area,
-                active: false,
-              }
-            : area
-        ),
-        newArea,
-      ]
-
-      successMessage =
-        'New delivery coverage saved. Previous area deactivated.'
-
-    } else {
-
-      // Edit Existing Delivery Area
-
-      updatedAreas = latestAreas.map((area) =>
-        area.id === existingArea.id
-          ? {
-              ...area,
-              ...newArea,
-            }
-          : area
-      )
-
-      successMessage =
-        'Delivery area updated successfully.'
-    }
-
-    const error = commitAreas(
-      updatedAreas,
-      successMessage
-    )
-
-    if (error) return error
-
-    setModal(null)
-
-    return null
   }
 
   // =========================================
-  // ACTIVATE / DEACTIVATE AREA
+  // ACTIVATE / DEACTIVATE AREA (SUPABASE)
   // =========================================
 
-  function toggleArea(area) {
-    const latestAreas = loadDeliveryAreas()
-
-    const currentArea =
-      getPincodeDeliveryAreas(latestAreas).find(
-        (item) => item.id === area.id
-      )
+  async function toggleArea(area) {
+    const currentArea = deliveryAreas.find((item) => item.id === area.id)
 
     if (!currentArea) {
-      setMessage(
-        'This delivery area no longer exists.'
-      )
-
-      setAreas(latestAreas)
-
+      setMessage('This delivery area no longer exists.')
       return
     }
 
-    const nextActive =
-      currentArea.active !== true
-
-    // Validate Area Before Activation
+    const nextActive = currentArea.active !== true
 
     if (nextActive) {
-      const duplicate =
-        getPincodeDeliveryAreas(latestAreas).some(
-          (item) =>
-            item.id !== currentArea.id &&
-
-            normalizeDistrict(item.district) ===
-              normalizeDistrict(currentArea.district) &&
-
-            String(item.pincode).trim() ===
-              String(currentArea.pincode).trim()
-        )
-
-      const zone = getDeliveryZoneByDistrict(
-        currentArea.district
-      )
-
+      const zone = getDeliveryZoneByDistrict(currentArea.district)
       if (
-        duplicate ||
         !zone ||
         currentArea.zone !== zone.id ||
         !isValidPincode(currentArea.pincode) ||
-
-        !String(
-          currentArea.hub ??
-          currentArea.townVillage ??
-          ''
-        ).trim() ||
-
-        currentArea.deliveryCharge == null ||
-
-        String(
-          currentArea.deliveryCharge
-        ).trim() === '' ||
-
-        !Number.isFinite(
-          Number(currentArea.deliveryCharge)
-        ) ||
-
+        !String(currentArea.hub ?? '').trim() ||
+        !Number.isFinite(Number(currentArea.deliveryCharge)) ||
         Number(currentArea.deliveryCharge) < 0
       ) {
-        setMessage(
-          'Please correct this delivery area before activating it.'
-        )
-
+        setMessage('Please correct this delivery area before activating it.')
         return
       }
     }
 
-    const action =
-      nextActive
-        ? 'activate'
-        : 'deactivate'
-
+    const action = nextActive ? 'activate' : 'deactivate'
     const confirmed = window.confirm(
       `Are you sure you want to ${action} delivery for PIN code ${currentArea.pincode}?`
     )
 
     if (!confirmed) return
 
-    const updatedAreas = latestAreas.map((item) =>
-      item.id === currentArea.id
-        ? {
-            ...item,
-            active: nextActive,
-          }
-        : item
-    )
-
-    const error = commitAreas(
-      updatedAreas,
-      nextActive
-        ? 'Delivery area activated.'
-        : 'Delivery area deactivated.'
-    )
-
-    if (error) {
-      setMessage(error)
+    try {
+      const updated = await deliveryAreaService.toggleDeliveryAreaStatus(
+        currentArea.id,
+        nextActive
+      )
+      setAreas((prev) =>
+        prev.map((item) => (item.id === currentArea.id ? updated : item))
+      )
+      setMessage(
+        nextActive ? 'Delivery area activated.' : 'Delivery area deactivated.'
+      )
+    } catch (err) {
+      setMessage(
+        err instanceof Error
+          ? err.message
+          : 'Unable to update delivery area status.'
+      )
     }
   }
 
@@ -1173,7 +1019,18 @@ function DeliveryAreas() {
 
             <tbody>
 
-              {filteredAreas.length === 0 ? (
+              {loading ? (
+
+                <tr>
+                  <td
+                    colSpan={6}
+                    className="py-16 text-center text-secondary-green"
+                  >
+                    Loading delivery areas...
+                  </td>
+                </tr>
+
+              ) : filteredAreas.length === 0 ? (
 
                 <tr>
 

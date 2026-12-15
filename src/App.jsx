@@ -64,6 +64,8 @@ import DeliveryDashboard from './pages/delivery-staff/DeliveryDashboard.jsx'
 import Login from './pages/auth/Login.jsx'
 import Register from './pages/auth/Register.jsx'
 import Profile from './pages/auth/Profile.jsx'
+import ForgotPassword from './pages/auth/ForgotPassword.jsx'
+import ResetPassword from './pages/auth/ResetPassword.jsx'
 
 // Public and Customer Storefront Layout
 
@@ -161,7 +163,18 @@ function App() {
               element={<AdminLogin />}
             />
 
+            <Route
+              path="/forgot-password"
+              element={<ForgotPassword />}
+            />
+
           </Route>
+
+          {/* Password reset must stay accessible during temporary recovery session */}
+          <Route
+            path="/reset-password"
+            element={<ResetPassword />}
+          />
 
           {/* ========================= */}
           {/* AUTHENTICATED PROFILE */}

@@ -10,6 +10,8 @@ import {
   Heart,
   PackageOpen,
   AlertCircle,
+  CheckCircle2,
+  X,
 } from 'lucide-react'
 
 import { productService } from '../../services/productService.js'
@@ -38,12 +40,14 @@ function getProductPrice(product) {
     : Number(product.price)
 }
 
-function Shop() {const {addToCart,getCartQuantity,cartReady,} = useCart()
-const { isWishlisted,toggleWishlist,wishlistReady,} = useWishlist()
+function Shop() {
+  const { addToCart, getCartQuantity, cartReady, isItemBusy } = useCart()
+  const { isWishlisted, toggleWishlist, wishlistReady } = useWishlist()
   const [products, setProducts] = useState([])
   const [categories, setCategories] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  const [cartFeedback, setCartFeedback] = useState(null)
   const [sortBy, setSortBy] = useState('latest')
 
   const [searchParams, setSearchParams] = useSearchParams()
@@ -194,6 +198,23 @@ const { isWishlisted,toggleWishlist,wishlistReady,} = useWishlist()
     setSortBy('latest')
   }
 
+  const handleAddToCart = async (product) => {
+    setCartFeedback(null)
+    try {
+      await addToCart(product, 1)
+      setCartFeedback({
+        type: 'success',
+        message: `Added "${product.name}" to your cart.`,
+      })
+    } catch (err) {
+      setCartFeedback({
+        type: 'error',
+        message:
+          err instanceof Error ? err.message : 'Unable to add item to cart.',
+      })
+    }
+  }
+
   return (
     <div className="max-w-screen-2xl mx-auto text-primary-green">
 
@@ -305,6 +326,45 @@ const { isWishlisted,toggleWishlist,wishlistReady,} = useWishlist()
 
           <p>{error}</p>
 
+        </div>
+      )}
+
+      {/* Cart action feedback */}
+      {cartFeedback && (
+        <div
+          role={cartFeedback.type === 'error' ? 'alert' : 'status'}
+          className={`mb-5 rounded-xl border p-4 flex flex-wrap items-center justify-between gap-3 text-sm font-medium ${
+            cartFeedback.type === 'error'
+              ? 'bg-red-50 border-red-200 text-red-700'
+              : 'bg-light-green border-light-green text-primary-green'
+          }`}
+        >
+          <span className="flex items-center gap-2">
+            {cartFeedback.type === 'error' ? (
+              <AlertCircle size={18} />
+            ) : (
+              <CheckCircle2 size={18} />
+            )}
+            {cartFeedback.message}
+          </span>
+          <div className="flex items-center gap-3">
+            {cartFeedback.type === 'success' && (
+              <Link
+                to="/cart"
+                className="underline font-semibold text-primary-green"
+              >
+                View Cart
+              </Link>
+            )}
+            <button
+              type="button"
+              onClick={() => setCartFeedback(null)}
+              aria-label="Dismiss notification"
+              className="cursor-pointer"
+            >
+              <X size={16} />
+            </button>
+          </div>
         </div>
       )}
 
@@ -481,29 +541,32 @@ const { isWishlisted,toggleWishlist,wishlistReady,} = useWishlist()
 
                     </div>
 
-                    {/* Add to cart - connect later */}
+                    {/* Add to cart */}
                    <button
   type="button"
   disabled={
     !cartReady ||
     !inStock ||
+    isItemBusy(product.id) ||
     getCartQuantity(product.id) >=
       Number(product.stock_quantity)
   }
-  onClick={() => addToCart(product, 1)}
+  onClick={() => handleAddToCart(product)}
   className="mt-auto w-full flex items-center justify-center gap-2 py-3 rounded-lg font-semibold bg-primary-green text-white hover:bg-secondary-green transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
 >
 
   <ShoppingCart size={18} />
 
-  {!inStock
-    ? 'Out of Stock'
-    : getCartQuantity(product.id) >=
-        Number(product.stock_quantity)
-      ? 'Stock Limit Reached'
-      : getCartQuantity(product.id) > 0
-        ? `Add More (${getCartQuantity(product.id)} in cart)`
-        : 'Add to Cart'}
+  {isItemBusy(product.id)
+    ? 'Adding...'
+    : !inStock
+      ? 'Out of Stock'
+      : getCartQuantity(product.id) >=
+          Number(product.stock_quantity)
+        ? 'Stock Limit Reached'
+        : getCartQuantity(product.id) > 0
+          ? `Add More (${getCartQuantity(product.id)} in cart)`
+          : 'Add to Cart'}
 
 </button>
 

@@ -21,8 +21,16 @@ function normalizeAuthError(error, fallbackMessage = 'Authentication failed.') {
   if (lower.includes('password should be at least')) {
     return new Error('Password must be at least 6 characters long.')
   }
-  if (lower.includes('rate limit')) {
+  if (lower.includes('email rate limit')) {
+    return new Error(
+      'Email sending limit reached on Supabase. Please wait before requesting another email, or disable "Confirm email" in Supabase Auth settings for local development.'
+    )
+  }
+  if (lower.includes('rate limit') || lower.includes('security purposes')) {
     return new Error('Too many attempts. Please wait a moment and try again.')
+  }
+  if (lower.includes('same password') || lower.includes('different from the old')) {
+    return new Error('New password must be different from your current password.')
   }
 
   return new Error(message)
@@ -130,6 +138,23 @@ export const authService = {
     }
 
     return { user, session, profile }
+  },
+
+  /**
+   * Customer login (strictly separated from Admin Portal Login).
+   * Rejects administrator accounts on the customer login screen.
+   */
+  async loginCustomer({ email, password }) {
+    const result = await this.login({ email, password })
+
+    if (result.profile.role === 'admin') {
+      await supabase.auth.signOut()
+      throw new Error(
+        'Administrator accounts must sign in through the Admin Portal Login.'
+      )
+    }
+
+    return result
   },
 
   /**
@@ -277,6 +302,78 @@ export const authService = {
     }
 
     return data
+  },
+
+  /**
+   * Request a Supabase password recovery email.
+   */
+  async requestPasswordReset(email, redirectTo) {
+    const trimmedEmail = (email || '').trim().toLowerCase()
+    if (!trimmedEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
+      throw new Error('Please enter a valid email address.')
+    }
+
+    const options = redirectTo ? { redirectTo } : undefined
+    const { error } = await supabase.auth.resetPasswordForEmail(
+      trimmedEmail,
+      options
+    )
+
+    if (error) {
+      throw normalizeAuthError(
+        error,
+        'Unable to send password recovery email.'
+      )
+    }
+  },
+
+  /**
+   * Update password for the current authenticated or recovery session.
+   */
+  async updatePassword(newPassword) {
+    if (!newPassword || newPassword.length < 8) {
+      throw new Error('Password must be at least 8 characters long.')
+    }
+
+    const { data, error } = await supabase.auth.updateUser({
+      password: newPassword,
+    })
+
+    if (error) {
+      throw normalizeAuthError(error, 'Unable to update password.')
+    }
+
+    return data.user
+  },
+
+  /**
+   * Securely change password for a logged-in user by verifying the current
+   * password first via Supabase Auth before updating to the new password.
+   */
+  async changePassword({ email, currentPassword, newPassword }) {
+    const trimmedEmail = (email || '').trim().toLowerCase()
+    if (!trimmedEmail || !currentPassword) {
+      throw new Error('Current password is required.')
+    }
+    if (!newPassword || newPassword.length < 8) {
+      throw new Error('New password must be at least 8 characters long.')
+    }
+    if (currentPassword === newPassword) {
+      throw new Error(
+        'New password must be different from your current password.'
+      )
+    }
+
+    const { error: verifyError } = await supabase.auth.signInWithPassword({
+      email: trimmedEmail,
+      password: currentPassword,
+    })
+
+    if (verifyError) {
+      throw new Error('Current password is incorrect.')
+    }
+
+    return this.updatePassword(newPassword)
   },
 
   /**

@@ -13,6 +13,7 @@ import {
   Truck,
   PackageOpen,
   AlertCircle,
+  CheckCircle2,
 } from 'lucide-react'
 
 import { productService } from '../../services/productService.js'
@@ -26,8 +27,9 @@ function formatPrice(price) {
   }).format(Number(price))
 }
 
-function ProductDetails() {const {addToCart,getCartQuantity,cartReady,} = useCart()
-const {isWishlisted,toggleWishlist,wishlistReady,} = useWishlist()
+function ProductDetails() {
+  const { addToCart, getCartQuantity, cartReady, isItemBusy } = useCart()
+  const { isWishlisted, toggleWishlist, wishlistReady } = useWishlist()
   const { productId } = useParams()
   const [product, setProduct] = useState(null)
   const [categoryName, setCategoryName] = useState('')
@@ -35,6 +37,7 @@ const {isWishlisted,toggleWishlist,wishlistReady,} = useWishlist()
   const [quantity, setQuantity] = useState(1)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  const [cartFeedback, setCartFeedback] = useState(null)
 
   // Load selected product
   useEffect(() => {
@@ -221,6 +224,23 @@ const {isWishlisted,toggleWishlist,wishlistReady,} = useWishlist()
     setQuantity((previous) =>
       Math.max(previous - 1, 1)
     )
+  }
+
+  const handleAddToCart = async () => {
+    setCartFeedback(null)
+    try {
+      await addToCart(product, quantity)
+      setCartFeedback({
+        type: 'success',
+        message: `Added ${quantity} × "${product.name}" to your cart.`,
+      })
+    } catch (err) {
+      setCartFeedback({
+        type: 'error',
+        message:
+          err instanceof Error ? err.message : 'Unable to add item to cart.',
+      })
+    }
   }
 
   return (
@@ -439,21 +459,24 @@ const {isWishlisted,toggleWishlist,wishlistReady,} = useWishlist()
   disabled={
     !cartReady ||
     !inStock ||
+    isItemBusy(product.id) ||
     getCartQuantity(product.id) + quantity >
       stockQuantity
   }
-  onClick={() => addToCart(product, quantity)}
+  onClick={handleAddToCart}
   className="flex-1 flex items-center justify-center gap-2 py-3.5 rounded-lg font-semibold bg-primary-green text-white hover:bg-secondary-green transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
 >
 
   <ShoppingCart size={20} />
 
-  {!inStock
-    ? 'Out of Stock'
-    : getCartQuantity(product.id) + quantity >
-        stockQuantity
-      ? 'Stock Limit Reached'
-      : 'Add to Cart'}
+  {isItemBusy(product.id)
+    ? 'Adding...'
+    : !inStock
+      ? 'Out of Stock'
+      : getCartQuantity(product.id) + quantity >
+          stockQuantity
+        ? 'Stock Limit Reached'
+        : 'Add to Cart'}
 
 </button>
 
@@ -488,6 +511,31 @@ const {isWishlisted,toggleWishlist,wishlistReady,} = useWishlist()
 
             </div>
 
+            {cartFeedback && (
+              <div
+                role={cartFeedback.type === 'error' ? 'alert' : 'status'}
+                className={`mt-4 rounded-lg border p-3 text-sm font-medium flex flex-wrap items-center justify-between gap-2 ${
+                  cartFeedback.type === 'error'
+                    ? 'bg-red-50 border-red-200 text-red-700'
+                    : 'bg-light-green border-light-green text-primary-green'
+                }`}
+              >
+                <span className="flex items-center gap-2">
+                  {cartFeedback.type === 'error' ? (
+                    <AlertCircle size={17} />
+                  ) : (
+                    <CheckCircle2 size={17} />
+                  )}
+                  {cartFeedback.message}
+                </span>
+                {cartFeedback.type === 'success' && (
+                  <Link to="/cart" className="underline font-semibold">
+                    View Cart
+                  </Link>
+                )}
+              </div>
+            )}
+
           </div>
 
           {/* Delivery information */}
@@ -514,6 +562,31 @@ const {isWishlisted,toggleWishlist,wishlistReady,} = useWishlist()
               </div>
 
             </div>
+
+            {cartFeedback && (
+              <div
+                role={cartFeedback.type === 'error' ? 'alert' : 'status'}
+                className={`mt-4 rounded-lg border p-3 text-sm font-medium flex flex-wrap items-center justify-between gap-2 ${
+                  cartFeedback.type === 'error'
+                    ? 'bg-red-50 border-red-200 text-red-700'
+                    : 'bg-light-green border-light-green text-primary-green'
+                }`}
+              >
+                <span className="flex items-center gap-2">
+                  {cartFeedback.type === 'error' ? (
+                    <AlertCircle size={17} />
+                  ) : (
+                    <CheckCircle2 size={17} />
+                  )}
+                  {cartFeedback.message}
+                </span>
+                {cartFeedback.type === 'success' && (
+                  <Link to="/cart" className="underline font-semibold">
+                    View Cart
+                  </Link>
+                )}
+              </div>
+            )}
 
           </div>
 

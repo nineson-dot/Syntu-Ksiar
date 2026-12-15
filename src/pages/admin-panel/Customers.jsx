@@ -1,10 +1,7 @@
 
 import { useState, useEffect, useRef } from 'react'
 import { createPortal } from 'react-dom'
-import {
-  CUSTOMER_KEY,
-  useSavedRecords,
-} from '../../data/deliveryWorkflow.js'
+import { customerService } from '../../services/customerService.js'
 
 import {
   Users,
@@ -19,37 +16,6 @@ import {
   MapPin,
   ShoppingBag,
 } from 'lucide-react'
-
-const initialCustomers = [
-  {
-    id: 'CUS-1001',
-    name: 'Demo Customer',
-    email: 'customer@example.com',
-    phone: '+91 XXXXX XXXXX',
-    joinedAt: new Date().toISOString(),
-    status: 'active',
-    addresses: [
-      {
-        id: 1,
-        type: 'Home',
-        address: 'Example delivery address',
-        city: 'Shillong',
-        state: 'Meghalaya',
-        pincode: '793001',
-        country: 'India',
-      },
-    ],
-    orders: [
-      {
-        id: 'SK-1005',
-        date: new Date().toISOString(),
-        amount: 1298,
-        status: 'Pending',
-        paymentStatus: 'Paid',
-      },
-    ],
-  },
-]
 
 const inputStyle =
   'w-full rounded-lg border border-light-green bg-cream px-4 py-3 outline-none focus:border-primary-green'
@@ -80,11 +46,10 @@ function totalSpent(customer) {
 function StatusBadge({ status }) {
   return (
     <span
-      className={`inline-flex rounded-full px-3 py-1 text-xs font-medium ${
-        status === 'active'
+      className={`inline-flex rounded-full px-3 py-1 text-xs font-medium ${status === 'active'
           ? 'bg-green-100 text-green-800'
           : 'bg-red-100 text-red-800'
-      }`}
+        }`}
     >
       {status === 'active' ? 'Active' : 'Blocked'}
     </span>
@@ -339,11 +304,10 @@ function CustomerDetails({ customer, onClose, onToggleStatus }) {
           <button
             type="button"
             onClick={() => onToggleStatus(customer)}
-            className={`rounded-lg px-5 py-3 font-medium text-white ${
-              customer.status === 'active'
+            className={`rounded-lg px-5 py-3 font-medium text-white ${customer.status === 'active'
                 ? 'bg-red-600 hover:bg-red-700'
                 : 'bg-primary-green hover:bg-secondary-green'
-            }`}
+              }`}
           >
             {customer.status === 'active'
               ? 'Block Customer'
@@ -359,12 +323,44 @@ function CustomerDetails({ customer, onClose, onToggleStatus }) {
 
 function Customers() {
 
-  const [customers, setCustomers] =
-  useSavedRecords(CUSTOMER_KEY, initialCustomers)
+  const [customers, setCustomers] = useState([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+  const [busyId, setBusyId] = useState(null)
 
   const [search, setSearch] = useState('')
   const [statusFilter, setStatusFilter] = useState('all')
   const [selectedId, setSelectedId] = useState(null)
+
+  useEffect(() => {
+    let active = true
+
+    async function loadCustomers() {
+      try {
+        const data = await customerService.listAdminCustomers()
+        if (active) {
+          setCustomers(data)
+          setError('')
+        }
+      } catch (err) {
+        if (active) {
+          setError(
+            err instanceof Error
+              ? err.message
+              : 'Unable to load customers.'
+          )
+        }
+      } finally {
+        if (active) setLoading(false)
+      }
+    }
+
+    loadCustomers()
+
+    return () => {
+      active = false
+    }
+  }, [])
 
   const selectedCustomer = customers.find(
     (customer) => customer.id === selectedId
@@ -435,10 +431,12 @@ function Customers() {
   }
 
   // Block or Unblock Customer
-  function toggleCustomerStatus(customer) {
+  async function toggleCustomerStatus(customer) {
 
-    const action =
-      customer.status === 'active' ? 'block' : 'unblock'
+    if (busyId === customer.id) return
+
+    const nextActive = customer.status !== 'active'
+    const action = nextActive ? 'unblock' : 'block'
 
     const confirmed = window.confirm(
       `Are you sure you want to ${action} ${customer.name}?`
@@ -446,19 +444,27 @@ function Customers() {
 
     if (!confirmed) return
 
-    setCustomers((previous) =>
-      previous.map((item) =>
-        item.id === customer.id
-          ? {
-              ...item,
-              status:
-                item.status === 'active'
-                  ? 'blocked'
-                  : 'active',
-            }
-          : item
+    setBusyId(customer.id)
+    setError('')
+    try {
+      const updated = await customerService.setCustomerActiveStatus(
+        customer.id,
+        nextActive
       )
-    )
+      setCustomers((previous) =>
+        previous.map((item) =>
+          item.id === customer.id ? updated : item
+        )
+      )
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'Unable to update customer status.'
+      )
+    } finally {
+      setBusyId(null)
+    }
   }
 
   return (
@@ -474,6 +480,15 @@ function Customers() {
           Manage customer accounts and view purchase history.
         </p>
       </div>
+
+      {error && (
+        <div
+          role="alert"
+          className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700"
+        >
+          {error}
+        </div>
+      )}
 
       {/* Statistics Cards */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
@@ -591,7 +606,15 @@ function Customers() {
 
             <tbody>
 
-              {filteredCustomers.length === 0 ? (
+              {loading ? (
+
+                <tr>
+                  <td colSpan={8} className="py-20 text-center text-secondary-green">
+                    Loading customers...
+                  </td>
+                </tr>
+
+              ) : filteredCustomers.length === 0 ? (
 
                 <tr>
                   <td colSpan={8} className="py-20 text-center">
@@ -708,11 +731,10 @@ function Customers() {
                           onClick={() =>
                             toggleCustomerStatus(customer)
                           }
-                          className={`rounded-lg p-2 ${
-                            customer.status === 'active'
+                          className={`rounded-lg p-2 ${customer.status === 'active'
                               ? 'bg-red-100 text-red-700 hover:bg-red-200'
                               : 'bg-green-100 text-green-700 hover:bg-green-200'
-                          }`}
+                            }`}
                         >
                           {customer.status === 'active'
                             ? <UserX size={18} />

@@ -88,7 +88,7 @@ export function PublicOnlyRoute({ children }) {
     if (role === 'delivery_staff') {
       return <Navigate to="/delivery" replace />
     }
-    return <Navigate to="/profile" replace />
+    return <Navigate to="/" replace />
   }
 
   return children || <Outlet />

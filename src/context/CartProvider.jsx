@@ -1,225 +1,242 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 
 import { CartContext } from './CartContext.js'
 import { useAuth } from '../hooks/useAuth.js'
+import { cartService, summarizeCart } from '../services/cartService.js'
 
-function loadCart(storageKey) {
-  if (!storageKey) return []
+const emptySummary = summarizeCart([])
 
-  try {
-    const saved = localStorage.getItem(storageKey)
+function CartProvider({ children }) {
+  const { user, isAuthenticated, isCustomer } = useAuth()
 
-    if (!saved) return []
+  const userId = isAuthenticated && isCustomer ? user?.id : null
+  const cartReady = Boolean(userId)
 
-    const data = JSON.parse(saved)
+  const [summary, setSummary] = useState(emptySummary)
+  const [cartLoading, setCartLoading] = useState(false)
+  const [cartError, setCartError] = useState('')
+  const [busyItems, setBusyItems] = useState({})
+  const [clearingCart, setClearingCart] = useState(false)
 
-    if (!Array.isArray(data)) return []
-
-    const items = new Map()
-
-    data.forEach((item) => {
-      const quantity = Number(item?.quantity)
-
-      if (
-        item?.productId != null &&
-        Number.isSafeInteger(quantity) &&
-        quantity > 0
-      ) {
-        items.set(String(item.productId), {
-          productId: String(item.productId),
-          quantity,
-        })
+  const setItemBusy = useCallback((productId, isBusy) => {
+    const key = String(productId)
+    setBusyItems((prev) => {
+      if (isBusy) {
+        return { ...prev, [key]: true }
       }
+      const next = { ...prev }
+      delete next[key]
+      return next
     })
+  }, [])
 
-    return [...items.values()]
-  } catch {
-    return []
-  }
-}
+  const refreshCart = useCallback(async () => {
+    if (!userId) {
+      setSummary(emptySummary)
+      setCartError('')
+      setCartLoading(false)
+      return emptySummary
+    }
 
-function CartState({ children, storageKey }) {
-  const [cart, setCart] = useState(
-    () => loadCart(storageKey)
-  )
-
-  const cartReady = Boolean(storageKey)
-
-  // Save cart in browser storage
-  useEffect(() => {
-    if (!storageKey) return
-
+    setCartLoading(true)
+    setCartError('')
     try {
-      localStorage.setItem(
-        storageKey,
-        JSON.stringify(cart)
-      )
-    } catch {
-      // Keep cart in memory if storage is unavailable.
+      const data = await cartService.getCart(userId)
+      setSummary(data)
+      return data
+    } catch (err) {
+      const message =
+        err instanceof Error ? err.message : 'Unable to load your cart.'
+      setCartError(message)
+      return null
+    } finally {
+      setCartLoading(false)
     }
-  }, [cart, storageKey])
+  }, [userId])
 
-  // Total quantity of products
-  const cartCount = cart.reduce(
-    (total, item) => total + item.quantity,
-    0
-  )
+  useEffect(() => {
+    let active = true
 
-  // Check product quantity already in cart
-  const getCartQuantity = (productId) => {
-    return (
-      cart.find(
-        (item) => item.productId === String(productId)
-      )?.quantity || 0
-    )
-  }
-
-  // Add product to cart
-  const addToCart = (product, quantity = 1) => {
-    if (
-      !cartReady ||
-      product?.id == null ||
-      product.is_active !== true
-    ) {
-      return
-    }
-
-    const productId = String(product.id)
-    const stock = Math.floor(
-      Number(product.stock_quantity) || 0
-    )
-
-    const requestedQuantity = Math.floor(
-      Number(quantity) || 0
-    )
-
-    if (stock <= 0 || requestedQuantity <= 0) {
-      return
-    }
-
-    setCart((previous) => {
-      const existingItem = previous.find(
-        (item) => item.productId === productId
-      )
-
-      if (existingItem) {
-        if (existingItem.quantity >= stock) {
-          return previous
+    async function loadInitialCart() {
+      if (!userId) {
+        if (active) {
+          setSummary(emptySummary)
+          setCartError('')
+          setCartLoading(false)
         }
-
-        return previous.map((item) =>
-          item.productId === productId
-            ? {
-                ...item,
-                quantity: Math.min(
-                  item.quantity + requestedQuantity,
-                  stock
-                ),
-              }
-            : item
-        )
+        return
       }
 
-      return [
-        ...previous,
-        {
+      setCartLoading(true)
+      setCartError('')
+      try {
+        const data = await cartService.getCart(userId)
+        if (active) {
+          setSummary(data)
+        }
+      } catch (err) {
+        if (active) {
+          setCartError(
+            err instanceof Error ? err.message : 'Unable to load your cart.'
+          )
+        }
+      } finally {
+        if (active) {
+          setCartLoading(false)
+        }
+      }
+    }
+
+    loadInitialCart()
+
+    return () => {
+      active = false
+    }
+  }, [userId])
+
+  const getCartQuantity = useCallback(
+    (productId) => {
+      return (
+        summary.items.find((item) => item.productId === String(productId))
+          ?.quantity || 0
+      )
+    },
+    [summary.items]
+  )
+
+  const isItemBusy = useCallback(
+    (productId) => Boolean(busyItems[String(productId)]),
+    [busyItems]
+  )
+
+  const addToCart = useCallback(
+    async (productOrId, quantity = 1) => {
+      if (!userId) {
+        throw new Error('Please sign in to add items to your cart.')
+      }
+
+      const productId =
+        typeof productOrId === 'object' ? productOrId?.id : productOrId
+      if (!productId) {
+        throw new Error('Invalid product selected.')
+      }
+
+      setItemBusy(productId, true)
+      setCartError('')
+      try {
+        const updated = await cartService.addItem(userId, productId, quantity)
+        setSummary(updated)
+        return updated
+      } catch (err) {
+        const message =
+          err instanceof Error ? err.message : 'Unable to add item to cart.'
+        setCartError(message)
+        throw new Error(message, { cause: err })
+      } finally {
+        setItemBusy(productId, false)
+      }
+    },
+    [userId, setItemBusy]
+  )
+
+  const updateQuantity = useCallback(
+    async (productId, quantity) => {
+      if (!userId) {
+        throw new Error('Please sign in to update your cart.')
+      }
+
+      setItemBusy(productId, true)
+      setCartError('')
+      try {
+        const updated = await cartService.updateItemQuantity(
+          userId,
           productId,
-          quantity: Math.min(requestedQuantity, stock),
-        },
-      ]
-    })
-  }
+          quantity
+        )
+        setSummary(updated)
+        return updated
+      } catch (err) {
+        const message =
+          err instanceof Error ? err.message : 'Unable to update quantity.'
+        setCartError(message)
+        throw new Error(message, { cause: err })
+      } finally {
+        setItemBusy(productId, false)
+      }
+    },
+    [userId, setItemBusy]
+  )
 
-  // Update quantity
-  const updateQuantity = (
-    productId,
-    quantity,
-    availableStock
-  ) => {
-    if (!cartReady) return
+  const removeFromCart = useCallback(
+    async (productId) => {
+      if (!userId) {
+        throw new Error('Please sign in to modify your cart.')
+      }
 
-    const stock = Math.floor(
-      Number(availableStock) || 0
-    )
+      setItemBusy(productId, true)
+      setCartError('')
+      try {
+        const updated = await cartService.removeItem(userId, productId)
+        setSummary(updated)
+        return updated
+      } catch (err) {
+        const message =
+          err instanceof Error ? err.message : 'Unable to remove item.'
+        setCartError(message)
+        throw new Error(message, { cause: err })
+      } finally {
+        setItemBusy(productId, false)
+      }
+    },
+    [userId, setItemBusy]
+  )
 
-    if (stock < 1) return
+  const clearCart = useCallback(async () => {
+    if (!userId) {
+      throw new Error('Please sign in to clear your cart.')
+    }
 
-    const newQuantity = Math.max(
-      1,
-      Math.min(
-        Math.floor(Number(quantity) || 1),
-        stock
-      )
-    )
-
-    setCart((previous) =>
-      previous.map((item) =>
-        item.productId === String(productId)
-          ? {
-              ...item,
-              quantity: newQuantity,
-            }
-          : item
-      )
-    )
-  }
-
-  // Remove product
-  const removeFromCart = (productId) => {
-    if (!cartReady) return
-
-    setCart((previous) =>
-      previous.filter(
-        (item) => item.productId !== String(productId)
-      )
-    )
-  }
-
-  // Clear all cart products
-  const clearCart = () => {
-    if (!cartReady) return
-
-    setCart([])
-  }
+    setClearingCart(true)
+    setCartError('')
+    try {
+      const updated = await cartService.clearCart(userId)
+      setSummary(updated)
+      return updated
+    } catch (err) {
+      const message =
+        err instanceof Error ? err.message : 'Unable to clear your cart.'
+      setCartError(message)
+      throw new Error(message, { cause: err })
+    } finally {
+      setClearingCart(false)
+    }
+  }, [userId])
 
   return (
     <CartContext.Provider
       value={{
-        cart,
-        cartCount,
+        cart: summary.items,
+        cartCount: summary.cartCount,
+        validItems: summary.validItems,
+        originalTotal: summary.originalTotal,
+        subtotal: summary.subtotal,
+        totalSavings: summary.totalSavings,
+        hasUnavailableItems: summary.hasUnavailableItems,
         cartReady,
+        cartLoading,
+        cartError,
+        clearingCart,
+        isItemBusy,
         getCartQuantity,
         addToCart,
         updateQuantity,
         removeFromCart,
         clearCart,
+        refreshCart,
       }}
     >
       {children}
     </CartContext.Provider>
-  )
-}
-
-function CartProvider({ children }) {
-  const { user, session, profile } = useAuth()
-
-  const accountId =
-    user?.id ||
-    session?.user?.id ||
-    profile?.user_id ||
-    profile?.id
-
-  const storageKey = accountId
-    ? `syntu-ksiar-cart-${accountId}`
-    : null
-
-  return (
-    <CartState
-      key={storageKey || 'no-account'}
-      storageKey={storageKey}
-    >
-      {children}
-    </CartState>
   )
 }
 
