@@ -353,9 +353,17 @@ function DeliveryProfileForm({
 
           {/* Profile Avatar */}
 
-          <div className="flex h-20 w-20 items-center justify-center rounded-full bg-light-green">
+          <div className="flex h-20 w-20 items-center justify-center overflow-hidden rounded-full bg-light-green">
 
-            <UserRound size={42} />
+            {account.avatar_url ? (
+              <img
+                src={account.avatar_url}
+                alt={account.full_name || 'Delivery Staff'}
+                className="h-full w-full object-cover"
+              />
+            ) : (
+              <UserRound size={42} />
+            )}
 
           </div>
 

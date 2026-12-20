@@ -1,5 +1,17 @@
 import { supabase } from '../lib/supabase.js'
 import { authService } from './authService.js'
+import {
+  PRODUCT_IMAGES_BUCKET,
+  storageService,
+} from './storageService.js'
+
+function extractStaffAvatarStoragePath(publicUrl = '') {
+  const marker = `/storage/v1/object/public/${PRODUCT_IMAGES_BUCKET}/`
+  const idx = String(publicUrl || '').indexOf(marker)
+  if (idx === -1) return ''
+  const path = decodeURIComponent(publicUrl.slice(idx + marker.length))
+  return path.startsWith('staff/') ? path : ''
+}
 
 // =========================================
 // STAFF COLUMNS
@@ -355,12 +367,28 @@ export const deliveryStaffService = {
   },
 
   // =========================================
+  // UPLOAD / DELETE STAFF AVATAR (SUPABASE STORAGE)
+  // =========================================
+
+  async uploadStaffAvatar(file) {
+    await requireAdmin()
+    return storageService.uploadImage(file, 'staff')
+  },
+
+  async deleteStaffAvatarByUrl(avatarUrl) {
+    await requireAdmin()
+    const storagePath = extractStaffAvatarStoragePath(avatarUrl)
+    if (!storagePath) return
+    await storageService.deleteImage(storagePath)
+  },
+
+  // =========================================
   // UPDATE STAFF INFORMATION
   // =========================================
 
   async updateStaff(
     staffId,
-    { fullName, phone }
+    { fullName, phone, avatarUrl }
   ) {
 
     await requireAdmin()
@@ -380,14 +408,21 @@ export const deliveryStaffService = {
       )
     }
 
+    const updatePayload = {
+      full_name: name,
+
+      phone:
+        String(phone || '').trim() || null,
+    }
+
+    if (avatarUrl !== undefined) {
+      updatePayload.avatar_url =
+        String(avatarUrl || '').trim() || null
+    }
+
     const { data, error } = await supabase
       .from('profiles')
-      .update({
-        full_name: name,
-
-        phone:
-          String(phone || '').trim() || null,
-      })
+      .update(updatePayload)
       .eq('id', staffId)
       .eq('role', 'delivery_staff')
       .select(STAFF_COLUMNS)
@@ -740,7 +775,8 @@ async setStaffActive(staffId, nextActive) {
           : 'Unable to save staff preferences.'
 
       throw new Error(
-        `${message} Some preferences may already have been saved. Refresh the page before trying again.`
+        `${message} Some preferences may already have been saved. Refresh the page before trying again.`,
+        { cause: error }
       )
 
     }

@@ -13,7 +13,7 @@ import {
 } from 'lucide-react'
 
 import { useAuth } from '../../hooks/useAuth.js'
-import { supabase } from '../../lib/supabase.js'
+import { deliveryPortalService } from '../../services/deliveryPortalService.js'
 
 // =========================================
 // FORMAT DELIVERY DATE
@@ -60,57 +60,9 @@ function getLocation(order) {
 // =========================================
 
 async function loadCompletedDeliveries(staffId) {
-  const deliveries = []
-  const pageSize = 200
-
-  for (let start = 0; ; start += pageSize) {
-    const { data, error } = await supabase
-      .from('deliveries')
-      .select(`
-        id,
-        order_id,
-        delivery_staff_id,
-        status,
-        assigned_at,
-        accepted_at,
-        started_at,
-        delivered_at,
-        order:orders!deliveries_order_id_fkey (
-          id,
-          order_number,
-          shipping_recipient_name,
-          shipping_locality,
-          shipping_city,
-          shipping_district,
-          shipping_postal_code,
-          items:order_items (
-            id,
-            product_name,
-            quantity
-          )
-        )
-      `)
-      .eq('delivery_staff_id', staffId)
-      .eq('status', 'delivered')
-      .order('delivered_at', {
-        ascending: false,
-        nullsFirst: false,
-      })
-      .order('id', { ascending: false })
-      .range(start, start + pageSize - 1)
-
-    if (error) {
-      throw new Error(error.message)
-    }
-
-    deliveries.push(...(data || []))
-
-    if (!data || data.length < pageSize) {
-      break
-    }
-  }
-
-  return deliveries
+  return deliveryPortalService.listDeliveryHistory(staffId, {
+    statuses: ['delivered'],
+  })
 }
 
 // =========================================

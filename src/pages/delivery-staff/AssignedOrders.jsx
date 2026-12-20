@@ -15,7 +15,7 @@ import {
 } from 'lucide-react'
 
 import { useAuth } from '../../hooks/useAuth.js'
-import { supabase } from '../../lib/supabase.js'
+import { deliveryPortalService } from '../../services/deliveryPortalService.js'
 
 // =========================================
 // STATUS LABELS
@@ -145,67 +145,7 @@ function getNextAction(delivery) {
 // =========================================
 
 async function loadAssignedOrders(staffId) {
-  const deliveries = []
-  const pageSize = 200
-
-  for (let start = 0; ; start += pageSize) {
-    const { data, error } = await supabase
-      .from('deliveries')
-      .select(`
-        id,
-        order_id,
-        delivery_staff_id,
-        status,
-        assigned_at,
-        accepted_at,
-        started_at,
-        delivered_at,
-        delivery_notes,
-        order:orders!deliveries_order_id_fkey (
-          id,
-          order_number,
-          status,
-          created_at,
-          shipping_recipient_name,
-          shipping_phone,
-          shipping_address_line1,
-          shipping_address_line2,
-          shipping_locality,
-          shipping_city,
-          shipping_district,
-          shipping_state,
-          shipping_postal_code,
-          shipping_landmark,
-          items:order_items (
-            id,
-            product_name,
-            quantity
-          )
-        )
-      `)
-      .eq('delivery_staff_id', staffId)
-      .in('status', [
-        'accepted',
-        'in_transit',
-        'delivered',
-        'failed',
-      ])
-      .order('assigned_at', { ascending: false })
-      .order('id', { ascending: false })
-      .range(start, start + pageSize - 1)
-
-    if (error) {
-      throw new Error(error.message)
-    }
-
-    deliveries.push(...(data || []))
-
-    if (!data || data.length < pageSize) {
-      break
-    }
-  }
-
-  return deliveries
+  return deliveryPortalService.listAssignedOrders(staffId)
 }
 
 // =========================================
@@ -372,84 +312,22 @@ function AssignedOrdersPage({ profile }) {
 
     try {
 
-      // =========================================
-      // MARK AS PACKED
-      // =========================================
-
       if (action.status === 'ready_for_dispatch') {
-
-        const { data, error } = await supabase.rpc(
-          'mark_order_packed',
-          {
-            p_order_id: delivery.order_id,
-          }
+        await deliveryPortalService.markOrderPacked(
+          delivery.order_id,
+          staffId
         )
-
-        if (error) {
-          throw new Error(error.message)
-        }
-
-        if (data !== delivery.order_id) {
-          throw new Error(
-            'Unable to verify packing. Please refresh and check the order.'
-          )
-        }
-
-      } else {
-
-        // =========================================
-        // START DELIVERY OR MARK DELIVERED
-        // =========================================
-
-        const { data, error } = await supabase
-          .from('deliveries')
-          .update({
-            status: action.status,
-          })
-          .eq('id', delivery.id)
-          .eq('delivery_staff_id', staffId)
-          .eq('status', delivery.status)
-          .select('id, status')
-          .maybeSingle()
-
-        if (error) {
-          throw new Error(error.message)
-        }
-
-        if (!data || data.status !== action.status) {
-          throw new Error(
-            'Delivery status has changed. Please refresh and try again.'
-          )
-        }
-      }
-
-      // =========================================
-      // VERIFY ORDER STATUS
-      // =========================================
-
-      const {
-        data: updatedOrder,
-        error: orderError,
-      } = await supabase
-        .from('orders')
-        .select('status')
-        .eq('id', delivery.order_id)
-        .maybeSingle()
-
-      const expectedOrderStatus =
-        action.status === 'ready_for_dispatch'
-          ? 'ready_for_dispatch'
-          : action.status === 'in_transit'
-            ? 'out_for_delivery'
-            : 'delivered'
-
-      if (
-        orderError ||
-        !updatedOrder ||
-        updatedOrder.status !== expectedOrderStatus
-      ) {
-        throw new Error(
-          'The update was submitted, but the order status could not be verified. Please refresh and contact the administrator if needed.'
+      } else if (action.status === 'in_transit') {
+        await deliveryPortalService.startDelivery(
+          delivery.id,
+          delivery.order_id,
+          staffId
+        )
+      } else if (action.status === 'delivered') {
+        await deliveryPortalService.completeDelivery(
+          delivery.id,
+          delivery.order_id,
+          staffId
         )
       }
 

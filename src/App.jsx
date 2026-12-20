@@ -41,7 +41,6 @@ import Wishlist from './pages/customer/Wishlist.jsx'
 import Cart from './pages/customer/Cart.jsx'
 import Addresses from './pages/customer/Addresses.jsx'
 import Checkout from './pages/customer/Checkout.jsx'
-import UPIPayment from './pages/customer/UPIPayment.jsx'
 import OrderConfirmation from './pages/customer/OrderConfirmation.jsx'
 import MyOrders from './pages/customer/MyOrders.jsx'
 import TrackOrder from './pages/customer/TrackOrder.jsx'
@@ -271,11 +270,11 @@ function App() {
       element={<Checkout />}
     />
 
-    {/* UPI Payment */}
+    {/* Legacy simulated UPI payment route retired — redirect to Checkout */}
 
     <Route
       path="/checkout/payment"
-      element={<UPIPayment />}
+      element={<Navigate to="/checkout" replace />}
     />
 
     {/* Order Confirmation */}

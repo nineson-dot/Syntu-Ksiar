@@ -14,7 +14,7 @@ import {
 } from 'lucide-react'
 
 import { useAuth } from '../../hooks/useAuth.js'
-import { supabase } from '../../lib/supabase.js'
+import { deliveryPortalService } from '../../services/deliveryPortalService.js'
 
 // Delivery status labels
 
@@ -57,56 +57,10 @@ function getItemCount(order) {
   return `${total} ${total === 1 ? 'item' : 'items'}`
 }
 
-// Load real delivery assignments
+// Load real delivery assignments via centralized deliveryPortalService
 
 async function loadDeliveries(staffId) {
-  const deliveries = []
-  const pageSize = 200
-
-  for (let start = 0; ; start += pageSize) {
-    const { data, error } = await supabase
-      .from('deliveries')
-      .select(`
-        id,
-        order_id,
-        delivery_staff_id,
-        status,
-        assigned_at,
-        accepted_at,
-        started_at,
-        delivered_at,
-        order:orders!deliveries_order_id_fkey (
-          id,
-          order_number,
-          status,
-          shipping_recipient_name,
-          shipping_locality,
-          shipping_city,
-          shipping_district,
-          shipping_postal_code,
-          items:order_items (
-            id,
-            quantity
-          )
-        )
-      `)
-      .eq('delivery_staff_id', staffId)
-      .order('assigned_at', { ascending: false })
-      .order('id', { ascending: false })
-      .range(start, start + pageSize - 1)
-
-    if (error) {
-      throw new Error(error.message)
-    }
-
-    deliveries.push(...(data || []))
-
-    if (!data || data.length < pageSize) {
-      break
-    }
-  }
-
-  return deliveries
+  return deliveryPortalService.listMyDeliveries(staffId)
 }
 
 // Check whether a delivery can be accepted
@@ -152,26 +106,16 @@ function DeliveryDashboardPage({ profile }) {
 
     async function loadDashboard() {
       try {
-        const [deliveryRecords, settings] =
+        const [deliveryRecords, staffAvailability] =
           await Promise.all([
             loadDeliveries(staffId),
-
-            supabase
-              .from('delivery_staff_settings')
-              .select('availability')
-              .eq('staff_id', staffId)
-              .maybeSingle(),
+            deliveryPortalService.getMyAvailability(staffId),
           ])
 
         if (cancelled) return
 
         setDeliveries(deliveryRecords)
-
-        setAvailability(
-          settings.error
-            ? null
-            : settings.data?.availability || null
-        )
+        setAvailability(staffAvailability)
 
         setLoadError('')
       } catch (err) {
@@ -279,27 +223,10 @@ function DeliveryDashboardPage({ profile }) {
             )
           }
 
-          const { data, error } = await supabase
-            .from('deliveries')
-            .update({
-              status: 'accepted',
-              accepted_at: new Date().toISOString(),
-            })
-            .eq('id', delivery.id)
-            .eq('delivery_staff_id', staffId)
-            .eq('status', 'assigned')
-            .select('id, status')
-            .maybeSingle()
-
-          if (error) {
-            throw new Error(error.message)
-          }
-
-          if (!data || data.status !== 'accepted') {
-            throw new Error(
-              'Assignment is no longer available.'
-            )
-          }
+          await deliveryPortalService.acceptDelivery(
+            delivery.id,
+            staffId
+          )
 
           acceptedCount += 1
         } catch (err) {

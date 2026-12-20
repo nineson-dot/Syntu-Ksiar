@@ -34,6 +34,142 @@ export function getPaymentMethodLabel(method) {
   return PAYMENT_METHODS[method]?.label || String(method || 'Unknown').toUpperCase()
 }
 
+export const VALID_PAYMENT_METHOD_IDS = Object.keys(PAYMENT_METHODS)
+
+async function requireAdmin() {
+  const {
+    data: { session },
+    error: sessionError,
+  } = await supabase.auth.getSession()
+
+  if (sessionError || !session?.user) {
+    throw new Error('Please sign in as an administrator first.')
+  }
+
+  const [{ data: isAdmin, error: adminErr }, { data: isActive, error: activeErr }] =
+    await Promise.all([
+      supabase.rpc('is_admin'),
+      supabase.rpc('is_active_user'),
+    ])
+
+  if (adminErr || activeErr || isAdmin !== true || isActive !== true) {
+    throw new Error('Access denied. Active administrator privileges are required.')
+  }
+
+  return session
+}
+
+function normalizeAdminSettings(row) {
+  return {
+    id: row.id,
+    store_name: row.store_name || 'Syntu Ksiar',
+    tagline: row.tagline || '',
+    contact_email: row.contact_email || '',
+    contact_phone: row.contact_phone || '',
+    store_address: row.store_address || '',
+    currency_code: row.currency_code || 'INR',
+    currency_symbol: row.currency_symbol || '₹',
+    delivery_fee: Number(row.delivery_fee ?? 0),
+    free_delivery_threshold:
+      row.free_delivery_threshold !== null &&
+      row.free_delivery_threshold !== undefined
+        ? Number(row.free_delivery_threshold)
+        : null,
+    tax_rate: Number(row.tax_rate ?? 0),
+    low_stock_threshold: Number(row.low_stock_threshold ?? 5),
+    is_store_open: Boolean(row.is_store_open),
+    allowed_delivery_states: Array.isArray(row.allowed_delivery_states)
+      ? row.allowed_delivery_states
+      : ['Meghalaya'],
+    allowed_delivery_districts: Array.isArray(row.allowed_delivery_districts)
+      ? row.allowed_delivery_districts
+      : [],
+    enabled_payment_methods: Array.isArray(row.enabled_payment_methods)
+      ? row.enabled_payment_methods
+      : [...VALID_PAYMENT_METHOD_IDS],
+    updated_at: row.updated_at || null,
+  }
+}
+
+export function validateAdminSettingsPayload(payload = {}) {
+  const storeName = String(payload.store_name ?? '').trim()
+  if (!storeName) {
+    throw new Error('Store name is required.')
+  }
+  if (storeName.length > 150) {
+    throw new Error('Store name must be 150 characters or fewer.')
+  }
+
+  const tagline = String(payload.tagline ?? '').trim()
+  const contactEmail = String(payload.contact_email ?? '').trim()
+  const contactPhone = String(payload.contact_phone ?? '').trim()
+  const storeAddress = String(payload.store_address ?? '').trim()
+
+  if (contactEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contactEmail)) {
+    throw new Error('Please enter a valid contact email address.')
+  }
+
+  if (
+    contactPhone &&
+    !/^\+?\d{10,15}$/.test(contactPhone.replace(/[\s()-]/g, ''))
+  ) {
+    throw new Error('Please enter a valid contact phone number.')
+  }
+
+  const deliveryFee = Number(payload.delivery_fee ?? 0)
+  if (!Number.isFinite(deliveryFee) || deliveryFee < 0) {
+    throw new Error('Default delivery fee must be 0 or greater.')
+  }
+
+  let freeDeliveryThreshold = null
+  if (
+    payload.free_delivery_threshold !== '' &&
+    payload.free_delivery_threshold !== null &&
+    payload.free_delivery_threshold !== undefined
+  ) {
+    const parsedThreshold = Number(payload.free_delivery_threshold)
+    if (!Number.isFinite(parsedThreshold) || parsedThreshold < 0) {
+      throw new Error('Free delivery threshold must be 0 or greater.')
+    }
+    freeDeliveryThreshold = Number(parsedThreshold.toFixed(2))
+  }
+
+  const taxRate = Number(payload.tax_rate ?? 0)
+  if (!Number.isFinite(taxRate) || taxRate < 0 || taxRate > 100) {
+    throw new Error('Tax rate must be between 0 and 100.')
+  }
+
+  const lowStockThreshold = Number(payload.low_stock_threshold ?? 5)
+  if (!Number.isInteger(lowStockThreshold) || lowStockThreshold < 0) {
+    throw new Error('Low stock threshold must be a whole number of 0 or greater.')
+  }
+
+  const rawMethods = Array.isArray(payload.enabled_payment_methods)
+    ? payload.enabled_payment_methods
+    : []
+  const enabledPaymentMethods = Array.from(
+    new Set(
+      rawMethods
+        .map((m) => String(m).trim().toLowerCase())
+        .filter((m) => VALID_PAYMENT_METHOD_IDS.includes(m))
+    )
+  )
+
+  return {
+    store_name: storeName,
+    tagline: tagline || null,
+    contact_email: contactEmail || null,
+    contact_phone: contactPhone || null,
+    store_address: storeAddress || null,
+    delivery_fee: Number(deliveryFee.toFixed(2)),
+    free_delivery_threshold: freeDeliveryThreshold,
+    tax_rate: Number(taxRate.toFixed(2)),
+    low_stock_threshold: lowStockThreshold,
+    is_store_open: Boolean(payload.is_store_open),
+    enabled_payment_methods: enabledPaymentMethods,
+  }
+}
+
 export const storeSettingsService = {
   async getPublicStoreSettings() {
     const { data, error } = await supabase.rpc('get_public_store_settings')
@@ -70,6 +206,77 @@ export const storeSettingsService = {
         ? row.enabled_payment_methods
         : ['cod', 'upi', 'bank_transfer', 'pay_at_store'],
     }
+  },
+
+  async getAdminStoreSettings() {
+    await requireAdmin()
+
+    const { data, error } = await supabase
+      .from('settings')
+      .select(`
+        id,
+        store_name,
+        tagline,
+        contact_email,
+        contact_phone,
+        store_address,
+        currency_code,
+        currency_symbol,
+        delivery_fee,
+        free_delivery_threshold,
+        tax_rate,
+        low_stock_threshold,
+        is_store_open,
+        allowed_delivery_states,
+        allowed_delivery_districts,
+        enabled_payment_methods,
+        updated_at
+      `)
+      .eq('singleton_guard', true)
+      .single()
+
+    if (error) {
+      throw new Error(`Unable to load admin store settings: ${error.message}`)
+    }
+
+    return normalizeAdminSettings(data)
+  },
+
+  async updateAdminStoreSettings(payload) {
+    await requireAdmin()
+
+    const sanitized = validateAdminSettingsPayload(payload)
+
+    const { data, error } = await supabase
+      .from('settings')
+      .update(sanitized)
+      .eq('singleton_guard', true)
+      .select(`
+        id,
+        store_name,
+        tagline,
+        contact_email,
+        contact_phone,
+        store_address,
+        currency_code,
+        currency_symbol,
+        delivery_fee,
+        free_delivery_threshold,
+        tax_rate,
+        low_stock_threshold,
+        is_store_open,
+        allowed_delivery_states,
+        allowed_delivery_districts,
+        enabled_payment_methods,
+        updated_at
+      `)
+      .single()
+
+    if (error) {
+      throw new Error(`Unable to save store settings: ${error.message}`)
+    }
+
+    return normalizeAdminSettings(data)
   },
 
   /**

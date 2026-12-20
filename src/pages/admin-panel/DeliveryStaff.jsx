@@ -7,11 +7,6 @@ import { deliveryAreaService } from '../../services/deliveryAreaService.js'
 import { getZoneName } from '../../data/deliveryAreas.js'
 
 import {
-  STAFF_KEY,
-  useSavedRecords,
-} from '../../data/deliveryWorkflow.js'
-
-import {
   Users,
   UserCheck,
   UserX,
@@ -376,6 +371,12 @@ function StaffForm({
   const [readingImage, setReadingImage] =
     useState(false)
 
+  const [imageFile, setImageFile] =
+    useState(null)
+
+  const [removeAvatar, setRemoveAvatar] =
+    useState(false)
+
   const [temporaryPassword, setTemporaryPassword] =
     useState('')
 
@@ -483,6 +484,8 @@ function StaffForm({
 
     setError('')
     setReadingImage(true)
+    setImageFile(file)
+    setRemoveAvatar(false)
 
     const reader = new FileReader()
 
@@ -526,6 +529,8 @@ function StaffForm({
       phone: form.phone.trim(),
       areaIds: [...new Set(form.areaIds)],
       image: form.image,
+      imageFile,
+      removeAvatar,
       availability: form.availability,
     }
 
@@ -767,7 +772,7 @@ function StaffForm({
               </p>
 
               <p className="mt-1 text-xs text-secondary-green">
-                Optional administrator photo is stored in this browser.
+                Optional profile photo is stored securely in Supabase Storage.
               </p>
 
               {form.image && (
@@ -775,12 +780,14 @@ function StaffForm({
                 <button
                   type="button"
                   disabled={readingImage || saving}
-                  onClick={() =>
+                  onClick={() => {
+                    setImageFile(null)
+                    setRemoveAvatar(true)
                     setForm((previous) => ({
                       ...previous,
                       image: '',
                     }))
-                  }
+                  }}
                   className="mt-2 text-sm text-red-600"
                 >
                   Remove photo
@@ -1473,11 +1480,6 @@ function StaffDetails({ staff, onClose }) {
 
 function DeliveryStaff() {
 
-  // Local records are used only for optional admin photos
-
-  const [staffList, setStaffList] =
-    useSavedRecords(STAFF_KEY, [])
-
   // Real Supabase records
 
   const [databaseStaff, setDatabaseStaff] =
@@ -1630,12 +1632,6 @@ const statusUpdateRef = useRef(false)
 
   const currentStaff = databaseStaff.map((profile) => {
 
-    // Local record is used only for an optional photo
-
-    const localStaff = staffList.find(
-      (staff) => staff.id === profile.id
-    )
-
     // Actual assigned area IDs from Supabase
 
     const areaIds = profile.areaIds || []
@@ -1660,10 +1656,7 @@ const statusUpdateRef = useRef(false)
 
       phone: profile.phone || '',
 
-      image:
-        profile.avatar_url ||
-        localStaff?.image ||
-        '',
+      image: profile.avatar_url || '',
 
       status: profile.is_active
         ? 'active'
@@ -1843,8 +1836,22 @@ const statusUpdateRef = useRef(false)
       const staffId = selectedStaff.id
 
       let profileSaved = false
+      let uploadedAvatarUrl = null
+      const previousAvatarUrl = selectedStaff.image || ''
 
       try {
+        let nextAvatarUrl = undefined
+
+        if (form.imageFile) {
+          const uploaded =
+            await deliveryStaffService.uploadStaffAvatar(
+              form.imageFile
+            )
+          uploadedAvatarUrl = uploaded.publicUrl
+          nextAvatarUrl = uploaded.publicUrl
+        } else if (form.removeAvatar) {
+          nextAvatarUrl = null
+        }
 
         // Update main profile
 
@@ -1854,12 +1861,24 @@ const statusUpdateRef = useRef(false)
             {
               fullName: form.name,
               phone: form.phone,
+              avatarUrl: nextAvatarUrl,
             }
           )
 
         mergeStaff(staffId, updatedStaff)
 
         profileSaved = true
+
+        // Clean up replaced or removed Storage avatar best-effort
+        if (
+          previousAvatarUrl &&
+          (uploadedAvatarUrl || form.removeAvatar) &&
+          previousAvatarUrl !== uploadedAvatarUrl
+        ) {
+          deliveryStaffService
+            .deleteStaffAvatarByUrl(previousAvatarUrl)
+            .catch(() => {})
+        }
 
         // Save preferred areas and availability
 
@@ -1979,27 +1998,27 @@ const statusUpdateRef = useRef(false)
 
     ])
 
-    // Optional administrator photo only.
-    // Do not store a password or new preferences locally.
+    // Upload optional profile photo to Supabase Storage & save to profiles.avatar_url
 
-    if (form.image) {
-
-      setStaffList((previous) => [
-
-        ...previous.filter(
-          (staff) => staff.id !== createdStaff.id
-        ),
-
-        {
-          id: createdStaff.id,
-          name: createdStaff.full_name || form.name,
-          email: createdStaff.email,
-          image: form.image,
-          accountCreated: true,
-        },
-
-      ])
-
+    if (form.imageFile) {
+      try {
+        const uploaded =
+          await deliveryStaffService.uploadStaffAvatar(
+            form.imageFile
+          )
+        const withAvatar =
+          await deliveryStaffService.updateStaff(
+            createdStaff.id,
+            {
+              fullName: form.name,
+              phone: form.phone,
+              avatarUrl: uploaded.publicUrl,
+            }
+          )
+        mergeStaff(createdStaff.id, withAvatar)
+      } catch {
+        // Account was already created; allow preferences save to continue
+      }
     }
 
     // Save the new staff preferences separately
