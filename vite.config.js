@@ -14,6 +14,7 @@ function supabaseConnectionCheckPlugin(env) {
           env.SUPABASE_URL ||
           ''
         ).trim()
+
         const supabaseKey = (
           env.VITE_SUPABASE_ANON_KEY ||
           env.VITE_SUPABASE_PUBLISHABLE_KEY ||
@@ -31,7 +32,12 @@ function supabaseConnectionCheckPlugin(env) {
 
         try {
           const normalizedUrl = new URL(supabaseUrl).origin
-          const client = createClient(normalizedUrl, supabaseKey)
+
+          const client = createClient(
+            normalizedUrl,
+            supabaseKey
+          )
+
           const { error } = await client
             .from('categories')
             .select('id')
@@ -42,13 +48,24 @@ function supabaseConnectionCheckPlugin(env) {
               `Supabase connection failed: ${error.message || 'Permission or query error'}` +
                 (error.code ? ` (code: ${error.code})` : '')
             )
+
             return
           }
 
-          console.log('Supabase has been connected successfully!')
+          console.log(
+            'Supabase has been connected successfully!'
+          )
+
         } catch (err) {
-          const message = err instanceof Error ? err.message : 'Unknown error'
-          console.error(`Supabase connection failed: ${message}`)
+
+          const message =
+            err instanceof Error
+              ? err.message
+              : 'Unknown error'
+
+          console.error(
+            `Supabase connection failed: ${message}`
+          )
         }
       })
     },
@@ -56,13 +73,27 @@ function supabaseConnectionCheckPlugin(env) {
 }
 
 export default defineConfig(({ mode }) => {
+
   const env = loadEnv(mode, process.cwd(), '')
 
   return {
+
     plugins: [
       react(),
       tailwindcss(),
       supabaseConnectionCheckPlugin(env),
     ],
+
+    // Connect Frontend to Node.js Backend
+
+    server: {
+      proxy: {
+        '/api': {
+          target: 'http://127.0.0.1:3001',
+          changeOrigin: true,
+        },
+      },
+    },
+
   }
 })

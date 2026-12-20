@@ -58,6 +58,9 @@ import CartProvider from './context/CartProvider.jsx'
 
 import DeliveryLayout from './layouts/DeliveryLayout.jsx'
 import DeliveryDashboard from './pages/delivery-staff/DeliveryDashboard.jsx'
+import AssignedOrders from './pages/delivery-staff/AssignedOrders.jsx'
+import DeliveryHistory from './pages/delivery-staff/DeliveryHistory.jsx'
+import DeliveryProfile from './pages/delivery-staff/DeliveryProfile.jsx'
 
 // Authentication pages
 
@@ -314,35 +317,9 @@ function App() {
 
 </Route>
         
-
-          {/* ========================= */}
-          {/* DELIVERY STAFF PORTAL */}
-          {/* ========================= */}
-
-          <Route
-            element={
-              <ProtectedRoute
-                allowedRoles={['delivery_staff']}
-                redirectTo="/login"
-              />
-            }
-          >
-
-            <Route
-              path="/delivery"
-              element={
-
-                <div className="min-h-screen bg-beige p-8">
-
-                  <h1 className="text-3xl font-bold text-primary-green">
-
-                    Delivery Staff Portal
-
-                  </h1>
-
-                  <p className="mt-3 text-secondary-green">
-
-                    {/* Protected Delivery Staff Portal */}
+ {/* ========================= */}
+{/* DELIVERY STAFF PORTAL */}
+{/* ========================= */}
 
 <Route
   element={
@@ -363,18 +340,54 @@ function App() {
       element={<DeliveryDashboard />}
     />
 
+    <Route
+      path="orders"
+      element={<AssignedOrders />}
+    />
+    <Route
+  path="history"
+  element={<DeliveryHistory />}
+/>
+
+  <Route
+    path="profile"
+    element={<DeliveryProfile />}
+  />
+
   </Route>
 
 </Route>
 
-                  </p>
+{/* ========================= */}
+{/* DELIVERY DEVELOPMENT PREVIEW */}
+{/* ========================= */}
 
-                </div>
+{import.meta.env.DEV && (
 
-              }
-            />
+  <Route
+    path="/delivery-preview"
+    element={<DeliveryLayout preview />}
+  >
 
-          </Route>
+    <Route
+      index
+      element={<DeliveryDashboard preview />}
+    />
+
+    <Route
+      path="orders"
+      element={<AssignedOrders preview />}
+    />
+
+    <Route
+      path="history"
+      element={<DeliveryHistory preview />}
+    />
+
+  </Route>
+
+
+)}
 
           {/* ========================= */}
           {/* PROTECTED ADMIN PANEL */}

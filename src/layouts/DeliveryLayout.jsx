@@ -9,31 +9,41 @@ import {
 import {
   Sprout,
   LayoutDashboard,
+  History,
   Truck,
   LogOut,
   UserRound,
+  ClipboardList, 
 } from 'lucide-react'
 
 import { useAuth } from '../hooks/useAuth.js'
 
-function DeliveryLayout() {
+function DeliveryLayout({ preview = false }) {
 
   const { profile, user, logout } = useAuth()
 
   const navigate = useNavigate()
 
-  const [signingOut, setSigningOut] =
-    useState(false)
+  const [signingOut, setSigningOut] = useState(false)
+  const [error, setError] = useState('')
 
-  const [error, setError] =
-    useState('')
+  const dashboardPath = preview
+    ? '/delivery-preview'
+    : '/delivery'
 
   // Handle Sign Out
 
   async function handleLogout() {
 
-    setSigningOut(true)
+    if (preview) {
 
+      navigate('/', { replace: true })
+
+      return
+
+    }
+
+    setSigningOut(true)
     setError('')
 
     try {
@@ -53,9 +63,11 @@ function DeliveryLayout() {
       setSigningOut(false)
 
     }
+
   }
 
   return (
+
     <div className="min-h-screen bg-beige text-primary-green">
 
       {/* Header */}
@@ -67,7 +79,7 @@ function DeliveryLayout() {
           {/* Website Logo */}
 
           <NavLink
-            to="/delivery"
+            to={dashboardPath}
             className="flex items-center gap-3"
           >
 
@@ -101,15 +113,17 @@ function DeliveryLayout() {
 
               <span className="max-w-40 truncate text-sm font-medium">
 
-                {profile?.full_name ||
-                  user?.email ||
-                  'Delivery Staff'}
+                {preview
+                  ? 'Preview Staff'
+                  : profile?.full_name ||
+                    user?.email ||
+                    'Delivery Staff'}
 
               </span>
 
             </div>
 
-            {/* Sign Out */}
+            {/* Sign Out or Exit Preview */}
 
             <button
               type="button"
@@ -120,9 +134,11 @@ function DeliveryLayout() {
 
               <LogOut size={17} />
 
-              {signingOut
-                ? 'Signing out...'
-                : 'Sign Out'}
+              {preview
+                ? 'Exit Preview'
+                : signingOut
+                  ? 'Signing out...'
+                  : 'Sign Out'}
 
             </button>
 
@@ -138,7 +154,7 @@ function DeliveryLayout() {
         >
 
           <NavLink
-            to="/delivery"
+            to={dashboardPath}
             end
             className={({ isActive }) =>
               `inline-flex items-center gap-2 border-b-2 px-3 py-3 text-sm font-semibold ${
@@ -154,10 +170,71 @@ function DeliveryLayout() {
             Dashboard
 
           </NavLink>
+          <NavLink
+  to={`${dashboardPath}/orders`}
+  className={({ isActive }) =>
+    `inline-flex items-center gap-2 border-b-2 px-3 py-3 text-sm font-semibold ${
+      isActive
+        ? 'border-primary-green text-primary-green'
+        : 'border-transparent text-secondary-green'
+    }`
+  }
+>
+
+  <ClipboardList size={18} />
+
+  Assigned Orders
+
+</NavLink>
+<NavLink
+  to={`${dashboardPath}/history`}
+  className={({ isActive }) =>
+    `inline-flex items-center gap-2 border-b-2 px-3 py-3 text-sm font-semibold ${
+      isActive
+        ? 'border-primary-green text-primary-green'
+        : 'border-transparent text-secondary-green'
+    }`
+  }
+>
+
+  <History size={18} />
+
+  Delivery History
+
+</NavLink>
+
+<NavLink
+  to={`${dashboardPath}/profile`}
+  className={({ isActive }) =>
+    `inline-flex items-center gap-2 border-b-2 px-3 py-3 text-sm font-semibold ${
+      isActive
+        ? 'border-primary-green text-primary-green'
+        : 'border-transparent text-secondary-green'
+    }`
+  }
+>
+
+  <UserRound size={18} />
+
+  My Profile
+
+</NavLink>
 
         </nav>
 
       </header>
+
+      {/* Preview Notice */}
+
+      {preview && (
+
+        <div className="bg-amber-100 border-b border-amber-200 text-amber-800 px-4 py-2 text-center text-sm">
+
+          Development Preview — Test data only
+
+        </div>
+
+      )}
 
       {/* Main Content */}
 
@@ -181,6 +258,7 @@ function DeliveryLayout() {
       </main>
 
     </div>
+
   )
 }
 

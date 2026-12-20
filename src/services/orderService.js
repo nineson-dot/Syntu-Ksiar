@@ -1,10 +1,12 @@
 import { supabase } from '../lib/supabase.js'
+import { deliveryStaffService } from './deliveryStaffService.js'
+import { deliveryAreaService } from './deliveryAreaService.js'
 
 export const ORDER_STATUS_LABELS = {
   pending: 'Pending',
   confirmed: 'Confirmed',
   processing: 'Processing',
-  ready_for_dispatch: 'Ready for Dispatch',
+  ready_for_dispatch: 'Packed',
   out_for_delivery: 'Out for Delivery',
   delivered: 'Delivered',
   cancelled: 'Cancelled',
@@ -12,14 +14,19 @@ export const ORDER_STATUS_LABELS = {
 
 export const ALLOWED_NEXT_ORDER_STATUSES = {
   pending: ['confirmed', 'cancelled'],
-  confirmed: ['processing', 'ready_for_dispatch', 'out_for_delivery', 'cancelled'],
-  processing: ['ready_for_dispatch', 'out_for_delivery', 'cancelled'],
-  ready_for_dispatch: ['out_for_delivery', 'cancelled'],
-  out_for_delivery: ['delivered', 'processing', 'cancelled'],
+
+  confirmed: ['processing', 'cancelled'],
+
+  processing: ['cancelled'],
+
+  ready_for_dispatch: ['cancelled'],
+
+  out_for_delivery: ['cancelled'],
+
   delivered: [],
+
   cancelled: [],
 }
-
 export const PAYMENT_STATUS_LABELS = {
   pending: 'Payment Pending',
   paid: 'Paid',
@@ -280,20 +287,113 @@ export const orderService = {
   /**
    * Admin-only list of active delivery staff accounts.
    */
-  async listActiveDeliveryStaff() {
-    const { data, error } = await supabase
-      .from('profiles')
-      .select('id, full_name, email, phone')
-      .eq('role', 'delivery_staff')
-      .eq('is_active', true)
-      .order('full_name', { ascending: true })
+  // =========================================
+// LOAD ELIGIBLE DELIVERY STAFF
+// =========================================
 
-    if (error) {
-      throw new Error(`Unable to load delivery staff: ${error.message}`)
-    }
+async listActiveDeliveryStaff() {
 
-    return data || []
-  },
+  const [staffRecords, deliveryAreas] =
+    await Promise.all([
+
+      deliveryStaffService.listStaff(),
+
+      deliveryAreaService.listDeliveryAreas(),
+
+    ])
+
+  const activeAreas = deliveryAreas.filter(
+    (area) => area.active === true
+  )
+
+  return staffRecords
+
+    // Only active and available staff
+
+    .filter(
+      (staff) =>
+        staff.is_active === true &&
+        staff.availability === 'available'
+    )
+
+    .map((staff) => {
+
+      // Load registered preferred areas
+
+      const preferredAreas = activeAreas.filter(
+        (area) =>
+          (staff.areaIds || []).includes(area.id)
+      )
+
+      // Extract preferred districts
+
+      const districts = [
+        ...new Set(
+          preferredAreas
+            .map((area) => area.district)
+            .filter(Boolean)
+        ),
+      ]
+
+      // Count unfinished deliveries
+
+      const activeAssignments =
+        (staff.deliveries || []).filter(
+          (delivery) =>
+            [
+              'assigned',
+              'accepted',
+              'in_transit',
+            ].includes(delivery.status) &&
+            delivery.orderStatus !== 'cancelled'
+        )
+
+      // Check whether staff is currently delivering
+
+      const onDelivery = activeAssignments.some(
+        (delivery) =>
+          delivery.status === 'in_transit'
+      )
+
+      return {
+
+        id: staff.id,
+
+        full_name: staff.full_name,
+
+        email: staff.email,
+
+        phone: staff.phone,
+
+        availability: staff.availability,
+
+        preferredAreas,
+
+        districts,
+
+        activeAssignmentCount:
+          activeAssignments.length,
+
+        onDelivery,
+
+      }
+
+    })
+
+    // Sort by workload, then by name
+
+    .sort((a, b) =>
+
+      a.activeAssignmentCount -
+        b.activeAssignmentCount ||
+
+      String(a.full_name || '').localeCompare(
+        String(b.full_name || '')
+      )
+
+    )
+
+},
 
   /**
    * Admin-only delivery assignment. Enforced by DB trigger validate_delivery_assignment()

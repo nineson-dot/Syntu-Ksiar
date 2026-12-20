@@ -302,8 +302,94 @@ export const authService = {
     }
 
     return data
+    
   },
+// Change Account Password
 
+// Change Account Password
+
+async changePassword({
+  accountId,
+  email,
+  currentPassword,
+  newPassword,
+}) {
+  if (!currentPassword) {
+    throw new Error(
+      'Please enter your current password.'
+    )
+  }
+
+  if (!newPassword || newPassword.length < 8) {
+    throw new Error(
+      'New password must be at least 8 characters long.'
+    )
+  }
+
+  if (currentPassword === newPassword) {
+    throw new Error(
+      'New password must be different from your current password.'
+    )
+  }
+
+  // Verify Current Authenticated Account
+
+  const user = await this.getCurrentUser()
+
+  const suppliedEmail = String(email ?? '')
+    .trim()
+    .toLowerCase()
+
+  if (
+    !user ||
+    (!accountId && !suppliedEmail) ||
+    (accountId && user.id !== accountId) ||
+    (
+      suppliedEmail &&
+      user.email?.trim().toLowerCase() !== suppliedEmail
+    )
+  ) {
+    throw new Error(
+      'Please sign in again before changing your password.'
+    )
+  }
+
+  // Verify Current Password and Update Password
+
+  const { data, error } =
+    await supabase.auth.updateUser({
+      current_password: currentPassword,
+      password: newPassword,
+    })
+
+  if (error) {
+
+    if (error.code === 'current_password_mismatch') {
+      throw new Error(
+        'Your current password is incorrect.'
+      )
+    }
+
+    if (error.code === 'current_password_required') {
+      throw new Error(
+        'Please enter your current password.'
+      )
+    }
+
+    if (error.code === 'reauthentication_needed') {
+      throw new Error(
+        'Please sign out and sign in again before changing your password.'
+      )
+    }
+
+    throw normalizeAuthError(
+      error,
+      'Unable to change your password.'
+    )
+  }
+
+  return data.user
+},
   /**
    * Request a Supabase password recovery email.
    */
@@ -350,32 +436,7 @@ export const authService = {
    * Securely change password for a logged-in user by verifying the current
    * password first via Supabase Auth before updating to the new password.
    */
-  async changePassword({ email, currentPassword, newPassword }) {
-    const trimmedEmail = (email || '').trim().toLowerCase()
-    if (!trimmedEmail || !currentPassword) {
-      throw new Error('Current password is required.')
-    }
-    if (!newPassword || newPassword.length < 8) {
-      throw new Error('New password must be at least 8 characters long.')
-    }
-    if (currentPassword === newPassword) {
-      throw new Error(
-        'New password must be different from your current password.'
-      )
-    }
-
-    const { error: verifyError } = await supabase.auth.signInWithPassword({
-      email: trimmedEmail,
-      password: currentPassword,
-    })
-
-    if (verifyError) {
-      throw new Error('Current password is incorrect.')
-    }
-
-    return this.updatePassword(newPassword)
-  },
-
+  
   /**
    * Subscribe to Supabase Auth state changes.
    */

@@ -106,6 +106,7 @@ function Footer({
     url: getValidUrl(whatsappUrl),
   },
 ].filter((item) => item.url)
+
   return (
     <footer className="bg-primary-green text-cream mt-12">
 

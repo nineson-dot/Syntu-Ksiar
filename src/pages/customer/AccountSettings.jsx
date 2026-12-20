@@ -1,5 +1,4 @@
 import { useState } from 'react'
-
 import { Link } from 'react-router-dom'
 
 import {
@@ -15,16 +14,21 @@ import {
   CheckCircle,
   AlertCircle,
   ChevronRight,
+  Eye,
+  EyeOff,
 } from 'lucide-react'
 
 import { useAuth } from '../../hooks/useAuth.js'
+import { authService } from '../../services/authService.js'
 
 import {
   loadCustomerPreferences,
   saveCustomerPreferences,
 } from '../../data/customerPreferences.js'
 
-// Reusable settings toggle
+// =======================================
+// REUSABLE SETTINGS TOGGLE
+// =======================================
 
 function PreferenceToggle({
   title,
@@ -68,7 +72,320 @@ function PreferenceToggle({
   )
 }
 
-// Main settings page
+// =======================================
+// REUSABLE PASSWORD INPUT
+// =======================================
+
+function PasswordInput({
+  id,
+  label,
+  value,
+  onChange,
+  placeholder,
+  autoComplete,
+  disabled,
+}) {
+
+  const [visible, setVisible] = useState(false)
+
+  return (
+    <div>
+
+      <label
+        htmlFor={id}
+        className="block text-sm font-semibold mb-2"
+      >
+
+        {label}
+
+      </label>
+
+      <div className="relative">
+
+        <input
+          id={id}
+          type={visible ? 'text' : 'password'}
+          value={value}
+          onChange={(event) =>
+            onChange(event.target.value)
+          }
+          placeholder={placeholder}
+          autoComplete={autoComplete}
+          disabled={disabled}
+          required
+          className="w-full bg-cream border border-light-green rounded-lg px-4 py-3 pr-12 text-primary-green outline-none focus:border-primary-green"
+        />
+
+        <button
+          type="button"
+          onClick={() => setVisible((previous) => !previous)}
+          disabled={disabled}
+          aria-label={
+            visible
+              ? `Hide ${label.toLowerCase()}`
+              : `Show ${label.toLowerCase()}`
+          }
+          className="absolute right-4 top-1/2 -translate-y-1/2 text-secondary-green hover:text-primary-green cursor-pointer disabled:opacity-50"
+        >
+
+          {visible ? (
+            <EyeOff size={20} />
+          ) : (
+            <Eye size={20} />
+          )}
+
+        </button>
+
+      </div>
+
+    </div>
+  )
+}
+
+// =======================================
+// CHANGE PASSWORD FORM
+// =======================================
+
+function ChangePasswordForm({
+  accountId,
+  onCancel,
+  onSuccess,
+}) {
+
+  const [currentPassword, setCurrentPassword] =
+    useState('')
+
+  const [newPassword, setNewPassword] =
+    useState('')
+
+  const [confirmPassword, setConfirmPassword] =
+    useState('')
+
+  const [submitting, setSubmitting] =
+    useState(false)
+
+  const [error, setError] =
+    useState('')
+
+  // Handle Password Change
+
+  const handleSubmit = async (event) => {
+
+    event.preventDefault()
+
+    if (submitting) return
+
+    setError('')
+
+    if (!currentPassword) {
+
+      setError(
+        'Please enter your current password.'
+      )
+
+      return
+    }
+
+    if (newPassword.length < 8) {
+
+      setError(
+        'New password must be at least 8 characters long.'
+      )
+
+      return
+    }
+
+    if (currentPassword === newPassword) {
+
+      setError(
+        'New password must be different from your current password.'
+      )
+
+      return
+    }
+
+    if (newPassword !== confirmPassword) {
+
+      setError(
+        'New password and confirm password do not match.'
+      )
+
+      return
+    }
+
+    setSubmitting(true)
+
+    try {
+
+      await authService.changePassword({
+        accountId,
+        currentPassword,
+        newPassword,
+      })
+
+      setCurrentPassword('')
+      setNewPassword('')
+      setConfirmPassword('')
+
+      onSuccess()
+
+    } catch (err) {
+
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'Unable to change your password.'
+      )
+
+    } finally {
+
+      setSubmitting(false)
+
+    }
+
+  }
+
+  return (
+
+    <form
+      id="change-password-form"
+      onSubmit={handleSubmit}
+      noValidate
+      className="border-t border-light-green pt-6 mt-6 space-y-5"
+    >
+
+      {/* Current Password */}
+
+      <PasswordInput
+        id="current-password"
+        label="Current Password"
+        value={currentPassword}
+        onChange={setCurrentPassword}
+        placeholder="Enter your current password"
+        autoComplete="current-password"
+        disabled={submitting}
+      />
+
+      {/* New Password */}
+
+      <PasswordInput
+        id="new-password"
+        label="New Password"
+        value={newPassword}
+        onChange={setNewPassword}
+        placeholder="Enter your new password"
+        autoComplete="new-password"
+        disabled={submitting}
+      />
+
+      {/* Confirm Password */}
+
+      <PasswordInput
+        id="confirm-new-password"
+        label="Confirm New Password"
+        value={confirmPassword}
+        onChange={setConfirmPassword}
+        placeholder="Confirm your new password"
+        autoComplete="new-password"
+        disabled={submitting}
+      />
+
+      {/* Password Requirements */}
+
+      <div className="bg-light-green/40 rounded-lg p-4 flex items-start gap-3">
+
+        <ShieldCheck
+          size={21}
+          className="shrink-0"
+        />
+
+        <div className="text-sm">
+
+          <p className="font-semibold mb-2">
+
+            Password Requirements
+
+          </p>
+
+          <ul className="space-y-1 text-secondary-green">
+
+            <li>
+              • At least 8 characters long.
+            </li>
+
+            <li>
+              • Different from your current password.
+            </li>
+
+            <li>
+              • Use a strong, unique password.
+            </li>
+
+          </ul>
+
+        </div>
+
+      </div>
+
+      {/* Error Message */}
+
+      {error && (
+
+        <div
+          role="alert"
+          className="bg-red-100 border border-red-200 text-red-700 rounded-lg p-3 text-sm flex items-center gap-2"
+        >
+
+          <AlertCircle
+            size={19}
+            className="shrink-0"
+          />
+
+          {error}
+
+        </div>
+
+      )}
+
+      {/* Form Buttons */}
+
+      <div className="flex flex-wrap justify-end gap-3">
+
+        <button
+          type="button"
+          onClick={onCancel}
+          disabled={submitting}
+          className="border border-light-green rounded-lg px-5 py-3 hover:bg-beige transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+        >
+
+          Cancel
+
+        </button>
+
+        <button
+          type="submit"
+          disabled={submitting}
+          className="inline-flex items-center justify-center gap-2 bg-primary-green text-white rounded-lg px-6 py-3 hover:bg-secondary-green transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+        >
+
+          <LockKeyhole size={18} />
+
+          {submitting
+            ? 'Updating Password...'
+            : 'Update Password'}
+
+        </button>
+
+      </div>
+
+    </form>
+
+  )
+}
+
+// =======================================
+// MAIN ACCOUNT SETTINGS PAGE
+// =======================================
 
 function AccountSettingsPage({ accountId }) {
 
@@ -77,15 +394,23 @@ function AccountSettingsPage({ accountId }) {
       () => loadCustomerPreferences(accountId)
     )
 
-  const [preferences, setPreferences] = useState(
-    () => loadCustomerPreferences(accountId)
-  )
+  const [preferences, setPreferences] =
+    useState(
+      () => loadCustomerPreferences(accountId)
+    )
 
   const [success, setSuccess] = useState('')
-
   const [error, setError] = useState('')
 
-  // Check for unsaved changes
+  // Password Form State
+
+  const [showPasswordForm, setShowPasswordForm] =
+    useState(false)
+
+  const [passwordSuccess, setPasswordSuccess] =
+    useState('')
+
+  // Check for Unsaved Changes
 
   const hasChanges =
     Object.keys(preferences).some(
@@ -93,7 +418,36 @@ function AccountSettingsPage({ accountId }) {
         preferences[key] !== savedPreferences[key]
     )
 
-  // Update notification preference
+  // Open Password Form
+
+  const handleOpenPasswordForm = () => {
+
+    setPasswordSuccess('')
+    setShowPasswordForm(true)
+
+  }
+
+  // Close Password Form
+
+  const handleClosePasswordForm = () => {
+
+    setShowPasswordForm(false)
+
+  }
+
+  // Successful Password Change
+
+  const handlePasswordSuccess = () => {
+
+    setShowPasswordForm(false)
+
+    setPasswordSuccess(
+      'Your password has been changed successfully.'
+    )
+
+  }
+
+  // Update Notification Preference
 
   const handlePreferenceChange = (key, value) => {
 
@@ -107,7 +461,7 @@ function AccountSettingsPage({ accountId }) {
 
   }
 
-  // Save notification preferences
+  // Save Notification Preferences
 
   const handleSave = (event) => {
 
@@ -139,13 +493,16 @@ function AccountSettingsPage({ accountId }) {
       )
 
     }
+
   }
 
-  // Discard unsaved changes
+  // Discard Unsaved Changes
 
   const handleCancel = () => {
 
-    setPreferences({ ...savedPreferences })
+    setPreferences({
+      ...savedPreferences,
+    })
 
     setSuccess('')
     setError('')
@@ -153,9 +510,10 @@ function AccountSettingsPage({ accountId }) {
   }
 
   return (
+
     <div className="max-w-5xl mx-auto text-primary-green">
 
-      {/* Page heading */}
+      {/* Page Heading */}
 
       <div className="mb-8">
 
@@ -168,7 +526,9 @@ function AccountSettingsPage({ accountId }) {
           </div>
 
           <h1 className="text-3xl font-bold">
+
             Account Settings
+
           </h1>
 
         </div>
@@ -181,7 +541,9 @@ function AccountSettingsPage({ accountId }) {
 
       </div>
 
-      {/* Account security */}
+      {/* ===================================
+          ACCOUNT SECURITY
+      =================================== */}
 
       <section className="bg-cream border border-light-green rounded-2xl p-6 mb-6">
 
@@ -190,7 +552,9 @@ function AccountSettingsPage({ accountId }) {
           <ShieldCheck size={25} />
 
           <h2 className="text-xl font-bold">
+
             Account Security
+
           </h2>
 
         </div>
@@ -210,7 +574,9 @@ function AccountSettingsPage({ accountId }) {
               <div>
 
                 <h3 className="font-semibold">
+
                   Change Password
+
                 </h3>
 
                 <p className="text-sm text-secondary-green mt-1">
@@ -223,16 +589,20 @@ function AccountSettingsPage({ accountId }) {
 
             </div>
 
+            {!showPasswordForm && (
+
             <Link
               to="/profile#security"
               className="inline-flex items-center gap-2 border border-light-green rounded-lg px-5 py-2.5 text-sm hover:bg-light-green transition"
             >
 
-              Change Password
+                Change Password
 
               <ChevronRight size={17} />
 
-            </Link>
+              </Link>
+
+            )}
 
           </div>
 
@@ -246,7 +616,9 @@ function AccountSettingsPage({ accountId }) {
 
       </section>
 
-      {/* Notification preferences */}
+      {/* ===================================
+          NOTIFICATION PREFERENCES
+      =================================== */}
 
       <section className="bg-cream border border-light-green rounded-2xl p-6 mb-6">
 
@@ -311,7 +683,7 @@ function AccountSettingsPage({ accountId }) {
 
           </div>
 
-          {/* Development notice */}
+          {/* Development Notice */}
 
           <div className="bg-light-green/30 rounded-lg p-4 mt-3 flex items-start gap-3">
 
@@ -331,7 +703,7 @@ function AccountSettingsPage({ accountId }) {
 
           </div>
 
-          {/* Success message */}
+          {/* Success Message */}
 
           {success && (
 
@@ -348,7 +720,7 @@ function AccountSettingsPage({ accountId }) {
 
           )}
 
-          {/* Error message */}
+          {/* Error Message */}
 
           {error && (
 
@@ -363,7 +735,7 @@ function AccountSettingsPage({ accountId }) {
 
           )}
 
-          {/* Save and cancel buttons */}
+          {/* Save and Cancel Buttons */}
 
           <div className="flex flex-wrap justify-end gap-3 mt-6">
 
@@ -396,7 +768,9 @@ function AccountSettingsPage({ accountId }) {
 
       </section>
 
-      {/* Account management */}
+      {/* ===================================
+          ACCOUNT MANAGEMENT
+      =================================== */}
 
       <section className="bg-cream border border-light-green rounded-2xl p-6">
 
@@ -405,14 +779,16 @@ function AccountSettingsPage({ accountId }) {
           <UserCog size={25} />
 
           <h2 className="text-xl font-bold">
+
             Account Management
+
           </h2>
 
         </div>
 
         <div className="border-t border-light-green divide-y divide-light-green">
 
-          {/* My profile */}
+          {/* My Profile */}
 
           <div className="flex flex-wrap items-center justify-between gap-4 py-5">
 
@@ -427,7 +803,9 @@ function AccountSettingsPage({ accountId }) {
               <div>
 
                 <h3 className="font-semibold">
+
                   My Profile
+
                 </h3>
 
                 <p className="text-sm text-secondary-green mt-1">
@@ -453,7 +831,7 @@ function AccountSettingsPage({ accountId }) {
 
           </div>
 
-          {/* Sign out through existing profile page */}
+          {/* Sign Out */}
 
           <div className="flex flex-wrap items-center justify-between gap-4 py-5">
 
@@ -468,7 +846,9 @@ function AccountSettingsPage({ accountId }) {
               <div>
 
                 <h3 className="font-semibold">
+
                   Sign Out
+
                 </h3>
 
                 <p className="text-sm text-secondary-green mt-1">
@@ -493,7 +873,7 @@ function AccountSettingsPage({ accountId }) {
 
           </div>
 
-          {/* Delete account */}
+          {/* Delete Account */}
 
           <div className="flex flex-wrap items-center justify-between gap-4 pt-5">
 
@@ -508,7 +888,9 @@ function AccountSettingsPage({ accountId }) {
               <div>
 
                 <h3 className="font-semibold text-red-700">
+
                   Delete Account
+
                 </h3>
 
                 <p className="text-sm text-secondary-green mt-1">
@@ -546,8 +928,13 @@ function AccountSettingsPage({ accountId }) {
       </section>
 
     </div>
+
   )
 }
+
+// =======================================
+// ACCOUNT SETTINGS
+// =======================================
 
 function AccountSettings() {
 
@@ -560,6 +947,7 @@ function AccountSettings() {
     profile?.id
 
   if (!accountId) {
+
     return (
 
       <div className="text-center py-16 text-primary-green">
@@ -570,13 +958,16 @@ function AccountSettings() {
       </div>
 
     )
+
   }
 
   return (
+
     <AccountSettingsPage
       key={accountId}
       accountId={accountId}
     />
+
   )
 }
 
