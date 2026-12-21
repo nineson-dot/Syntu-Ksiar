@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 
 import {
@@ -22,9 +22,9 @@ import { useAuth } from '../../hooks/useAuth.js'
 import { authService } from '../../services/authService.js'
 
 import {
-  loadCustomerPreferences,
-  saveCustomerPreferences,
-} from '../../data/customerPreferences.js'
+  DEFAULT_CUSTOMER_PREFERENCES,
+  customerPreferencesService,
+} from '../../services/customerPreferencesService.js'
 
 // =======================================
 // REUSABLE SETTINGS TOGGLE
@@ -390,17 +390,52 @@ function ChangePasswordForm({
 function AccountSettingsPage({ accountId }) {
 
   const [savedPreferences, setSavedPreferences] =
-    useState(
-      () => loadCustomerPreferences(accountId)
-    )
+    useState(() => ({ ...DEFAULT_CUSTOMER_PREFERENCES }))
 
   const [preferences, setPreferences] =
-    useState(
-      () => loadCustomerPreferences(accountId)
-    )
+    useState(() => ({ ...DEFAULT_CUSTOMER_PREFERENCES }))
+
+  const [loadingPreferences, setLoadingPreferences] =
+    useState(true)
+
+  const [savingPreferences, setSavingPreferences] =
+    useState(false)
 
   const [success, setSuccess] = useState('')
   const [error, setError] = useState('')
+
+  useEffect(() => {
+    let active = true
+
+    async function loadPreferences() {
+      try {
+        const data = await customerPreferencesService.getMyPreferences(accountId)
+        if (active) {
+          setSavedPreferences(data)
+          setPreferences(data)
+          setError('')
+        }
+      } catch (err) {
+        if (active) {
+          setError(
+            err instanceof Error
+              ? err.message
+              : 'Unable to load your preferences.'
+          )
+        }
+      } finally {
+        if (active) {
+          setLoadingPreferences(false)
+        }
+      }
+    }
+
+    loadPreferences()
+
+    return () => {
+      active = false
+    }
+  }, [accountId])
 
   // Password Form State
 
@@ -463,16 +498,19 @@ function AccountSettingsPage({ accountId }) {
 
   // Save Notification Preferences
 
-  const handleSave = (event) => {
+  const handleSave = async (event) => {
 
     event.preventDefault()
 
+    if (savingPreferences || loadingPreferences) return
+
     setSuccess('')
     setError('')
+    setSavingPreferences(true)
 
     try {
 
-      const updated = saveCustomerPreferences(
+      const updated = await customerPreferencesService.updateMyPreferences(
         accountId,
         preferences
       )
@@ -491,6 +529,10 @@ function AccountSettingsPage({ accountId }) {
           ? err.message
           : 'Unable to save your preferences.'
       )
+
+    } finally {
+
+      setSavingPreferences(false)
 
     }
 
@@ -694,10 +736,9 @@ function AccountSettingsPage({ accountId }) {
 
             <p className="text-sm text-secondary-green">
 
-              Preferences are saved on this device.
-              Email notifications are not connected yet.
-              Your existing in-app order notifications
-              will remain available.
+              {loadingPreferences
+                ? 'Loading your saved notification preferences...'
+                : 'Preferences are saved securely to your Syntu Ksiar account and control in-app order and payment notifications.'}
 
             </p>
 
@@ -752,13 +793,13 @@ function AccountSettingsPage({ accountId }) {
 
             <button
               type="submit"
-              disabled={!hasChanges}
+              disabled={!hasChanges || savingPreferences || loadingPreferences}
               className="inline-flex items-center justify-center gap-2 bg-primary-green text-white rounded-lg px-6 py-3 hover:bg-secondary-green transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
             >
 
               <Save size={18} />
 
-              Save Changes
+              {savingPreferences ? 'Saving...' : 'Save Changes'}
 
             </button>
 

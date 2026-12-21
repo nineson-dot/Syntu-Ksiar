@@ -2,46 +2,101 @@ import { useEffect, useState } from 'react'
 
 import { WishlistContext } from './WishlistContext.js'
 import { useAuth } from '../hooks/useAuth.js'
+import { wishlistService } from '../services/wishlistService.js'
 
-function loadWishlist(storageKey) {
+const UUID_REGEX =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+function loadLegacyWishlist(storageKey) {
   if (!storageKey) return []
 
   try {
     const saved = localStorage.getItem(storageKey)
-
     if (!saved) return []
-
     const data = JSON.parse(saved)
-
-    return Array.isArray(data)
-      ? [...new Set(data.map(String))]
-      : []
+    return Array.isArray(data) ? [...new Set(data.map(String))] : []
   } catch {
     return []
   }
 }
 
-function WishlistState({ children, storageKey }) {
-  const [wishlist, setWishlist] = useState(
-    () => loadWishlist(storageKey)
+function saveLegacyWishlist(storageKey, items) {
+  if (!storageKey) return
+  try {
+    localStorage.setItem(storageKey, JSON.stringify(items))
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+function clearLegacyWishlist(storageKey) {
+  if (!storageKey) return
+  try {
+    localStorage.removeItem(storageKey)
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+function WishlistState({ children, accountId, storageKey }) {
+  const [wishlist, setWishlist] = useState(() =>
+    loadLegacyWishlist(storageKey)
   )
+  const [usingSupabase, setUsingSupabase] = useState(false)
 
-  const wishlistReady = Boolean(storageKey)
+  const wishlistReady = Boolean(accountId)
 
-  // Save wishlist whenever it changes
+  // Hydrate wishlist from Supabase and migrate any legacy localStorage items once
   useEffect(() => {
-    if (!storageKey) return
+    if (!accountId) return
 
-    try {
-      localStorage.setItem(
-        storageKey,
-        JSON.stringify(wishlist)
-      )
-    } catch {
-      // Wishlist remains available in memory
-      // if browser storage is unavailable.
+    let active = true
+
+    async function hydrateWishlist() {
+      try {
+        const rows = await wishlistService.getMyWishlist(accountId)
+        if (!active) return
+
+        const remoteIds = rows.map((row) => String(row.product_id))
+        const legacyIds = loadLegacyWishlist(storageKey)
+        const missingLegacyIds = legacyIds.filter(
+          (id) => UUID_REGEX.test(id) && !remoteIds.includes(id)
+        )
+
+        if (missingLegacyIds.length > 0) {
+          for (const legacyProductId of missingLegacyIds) {
+            try {
+              await wishlistService.addToWishlist(accountId, legacyProductId)
+              remoteIds.unshift(legacyProductId)
+            } catch {
+              // Skip deleted or invalid legacy product IDs safely
+            }
+          }
+        }
+
+        if (!active) return
+
+        const merged = [...new Set(remoteIds)]
+        setWishlist(merged)
+        setUsingSupabase(true)
+
+        if (legacyIds.length > 0) {
+          clearLegacyWishlist(storageKey)
+        }
+      } catch {
+        // Keep legacy localStorage fallback intact if migration is not yet applied
+        if (active) {
+          setUsingSupabase(false)
+        }
+      }
     }
-  }, [wishlist, storageKey])
+
+    hydrateWishlist()
+
+    return () => {
+      active = false
+    }
+  }, [accountId, storageKey])
 
   // Check whether product is already saved
   const isWishlisted = (productId) => {
@@ -49,27 +104,50 @@ function WishlistState({ children, storageKey }) {
   }
 
   // Add product
-  const addToWishlist = (productId) => {
+  const addToWishlist = async (productId) => {
     if (!wishlistReady || productId == null) return
 
     const id = String(productId)
+    if (wishlist.includes(id)) return
 
     setWishlist((previous) =>
-      previous.includes(id)
-        ? previous
-        : [...previous, id]
+      previous.includes(id) ? previous : [id, ...previous]
     )
+
+    if (!usingSupabase) {
+      saveLegacyWishlist(storageKey, [id, ...wishlist])
+      return
+    }
+
+    try {
+      await wishlistService.addToWishlist(accountId, id)
+    } catch {
+      setWishlist((previous) => previous.filter((item) => item !== id))
+    }
   }
 
   // Remove product
-  const removeFromWishlist = (productId) => {
-    if (!wishlistReady) return
+  const removeFromWishlist = async (productId) => {
+    if (!wishlistReady || productId == null) return
 
     const id = String(productId)
+    const previousSnapshot = wishlist
 
-    setWishlist((previous) =>
-      previous.filter((item) => item !== id)
-    )
+    setWishlist((previous) => previous.filter((item) => item !== id))
+
+    if (!usingSupabase) {
+      saveLegacyWishlist(
+        storageKey,
+        previousSnapshot.filter((item) => item !== id)
+      )
+      return
+    }
+
+    try {
+      await wishlistService.removeFromWishlist(accountId, id)
+    } catch {
+      setWishlist(previousSnapshot)
+    }
   }
 
   // Add or remove using the heart button
@@ -77,12 +155,30 @@ function WishlistState({ children, storageKey }) {
     if (!wishlistReady || productId == null) return
 
     const id = String(productId)
+    if (wishlist.includes(id)) {
+      removeFromWishlist(id)
+    } else {
+      addToWishlist(id)
+    }
+  }
 
-    setWishlist((previous) =>
-      previous.includes(id)
-        ? previous.filter((item) => item !== id)
-        : [...previous, id]
-    )
+  // Clear entire wishlist
+  const clearWishlist = async () => {
+    if (!wishlistReady) return
+
+    const previousSnapshot = wishlist
+    setWishlist([])
+
+    if (!usingSupabase) {
+      saveLegacyWishlist(storageKey, [])
+      return
+    }
+
+    try {
+      await wishlistService.clearWishlist(accountId)
+    } catch {
+      setWishlist(previousSnapshot)
+    }
   }
 
   return (
@@ -95,6 +191,7 @@ function WishlistState({ children, storageKey }) {
         addToWishlist,
         removeFromWishlist,
         toggleWishlist,
+        clearWishlist,
       }}
     >
       {children}
@@ -109,7 +206,8 @@ function WishlistProvider({ children }) {
     user?.id ||
     session?.user?.id ||
     profile?.user_id ||
-    profile?.id
+    profile?.id ||
+    null
 
   const storageKey = accountId
     ? `syntu-ksiar-wishlist-${accountId}`
@@ -117,7 +215,8 @@ function WishlistProvider({ children }) {
 
   return (
     <WishlistState
-      key={storageKey || 'no-account'}
+      key={accountId || 'no-account'}
+      accountId={accountId}
       storageKey={storageKey}
     >
       {children}

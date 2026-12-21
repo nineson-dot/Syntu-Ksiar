@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 
 import { Link } from 'react-router-dom'
 
@@ -14,11 +14,7 @@ import {
 } from 'lucide-react'
 
 import { useAuth } from '../../hooks/useAuth.js'
-
-import {
-  loadCustomerNotifications,
-  markNotificationsRead,
-} from '../../data/customerNotifications.js'
+import { notificationService } from '../../services/notificationService.js'
 
 // Notification icon and colour configuration
 
@@ -40,13 +36,47 @@ function NotificationsPage({ accountId }) {
 
   // Notification state
 
-  const [notifications, setNotifications] = useState(
-    () => loadCustomerNotifications(accountId)
-  )
+  const [notifications, setNotifications] = useState([])
+
+  const [loading, setLoading] = useState(true)
+
+  const [updating, setUpdating] = useState(false)
 
   const [filter, setFilter] = useState('all')
 
   const [error, setError] = useState('')
+
+  useEffect(() => {
+    let active = true
+
+    async function loadNotifications() {
+      try {
+        const data = await notificationService.getMyNotifications(accountId)
+        if (active) {
+          setNotifications(data)
+          setError('')
+        }
+      } catch (err) {
+        if (active) {
+          setError(
+            err instanceof Error
+              ? err.message
+              : 'Unable to load notifications.'
+          )
+        }
+      } finally {
+        if (active) {
+          setLoading(false)
+        }
+      }
+    }
+
+    loadNotifications()
+
+    return () => {
+      active = false
+    }
+  }, [accountId])
 
   // Unread notification count
 
@@ -61,14 +91,18 @@ function NotificationsPage({ accountId }) {
       filter === 'all' || !notification.isRead
   )
 
-  // Mark notifications as read
+  // Mark individual notification(s) as read
 
-  const handleMarkRead = (ids) => {
+  const handleMarkRead = async (ids) => {
+    if (updating || !Array.isArray(ids) || ids.length === 0) return
+
     setError('')
+    setUpdating(true)
 
     try {
-
-      markNotificationsRead(accountId, ids)
+      for (const id of ids) {
+        await notificationService.markAsRead(accountId, id)
+      }
 
       setNotifications((previous) =>
         previous.map((notification) =>
@@ -80,33 +114,43 @@ function NotificationsPage({ accountId }) {
             : notification
         )
       )
-
     } catch (err) {
-
       setError(
         err instanceof Error
           ? err.message
           : 'Unable to update notifications.'
       )
-
+    } finally {
+      setUpdating(false)
     }
   }
 
   // Mark all notifications as read
 
-  const handleMarkAllRead = () => {
+  const handleMarkAllRead = async () => {
+    if (updating || unreadCount === 0) return
 
-    const unreadIds = notifications
-      .filter(
-        (notification) => !notification.isRead
+    setError('')
+    setUpdating(true)
+
+    try {
+      await notificationService.markAllAsRead(accountId)
+
+      setNotifications((previous) =>
+        previous.map((notification) => ({
+          ...notification,
+          isRead: true,
+        }))
       )
-      .map(
-        (notification) => notification.id
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'Unable to update notifications.'
       )
-
-    if (unreadIds.length === 0) return
-
-    handleMarkRead(unreadIds)
+    } finally {
+      setUpdating(false)
+    }
   }
 
   return (
@@ -148,7 +192,7 @@ function NotificationsPage({ accountId }) {
 
         <button
           type="button"
-          disabled={unreadCount === 0}
+          disabled={unreadCount === 0 || updating || loading}
           onClick={handleMarkAllRead}
           className="inline-flex items-center gap-2 border border-light-green rounded-lg px-4 py-3 hover:bg-light-green transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
         >
@@ -161,7 +205,7 @@ function NotificationsPage({ accountId }) {
 
       </div>
 
-      {/* Development notice */}
+      {/* Live notification notice */}
 
       <div className="bg-light-green/40 border border-light-green rounded-xl p-4 mb-6 flex items-start gap-3">
 
@@ -172,9 +216,9 @@ function NotificationsPage({ accountId }) {
 
         <p className="text-sm text-secondary-green">
 
-          Notifications currently use your frontend
-          test orders. Live notifications will be
-          available after backend integration.
+          {loading
+            ? 'Loading your notifications from Supabase...'
+            : 'Order, delivery, and payment updates are synced with your account.'}
 
         </p>
 
