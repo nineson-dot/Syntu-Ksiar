@@ -7,13 +7,10 @@ import {
 import {
   Link,
   NavLink,
-  useLocation,
-  useNavigate,
 } from 'react-router-dom'
 
 import {
   Sprout,
-  Search,
   Heart,
   ShoppingCart,
   UserRound,
@@ -33,7 +30,9 @@ import { useAuth } from '../../hooks/useAuth.js'
 
 import { categoryService } from '../../services/categoryService.js'
 
-// Account Menu Items
+// =========================================
+// ACCOUNT MENU ITEMS
+// =========================================
 
 const accountItems = [
   {
@@ -63,7 +62,9 @@ const accountItems = [
   },
 ]
 
-// Shared Styles
+// =========================================
+// SHARED STYLES
+// =========================================
 
 const iconButton =
   'relative flex h-11 w-11 items-center justify-center rounded-lg hover:bg-light-green transition disabled:cursor-not-allowed disabled:opacity-40'
@@ -78,47 +79,9 @@ const navigationLink = ({ isActive }) =>
       : ''
   }`
 
-// Reusable Search Form
-
-function SearchForm({
-  handleSearch,
-  searchValue,
-  className,
-}) {
-
-  return (
-
-    <form
-      onSubmit={handleSearch}
-      className={`relative ${className}`}
-    >
-
-      <input
-        type="search"
-        name="search"
-        aria-label="Search products"
-        defaultValue={searchValue}
-        placeholder="Search plants and flowers..."
-        className="w-full rounded-full border border-light-green bg-beige py-3 pl-4 pr-12 text-sm outline-none focus:border-primary-green"
-      />
-
-      <button
-        type="submit"
-        aria-label="Search"
-        className="absolute right-4 top-1/2 -translate-y-1/2"
-      >
-
-        <Search size={20} />
-
-      </button>
-
-    </form>
-
-  )
-
-}
-
-// Main Navbar
+// =========================================
+// MAIN NAVBAR
+// =========================================
 
 function Navbar({
   categories,
@@ -127,10 +90,6 @@ function Navbar({
   enabledPages = [],
   onSignOut,
 }) {
-
-  const navigate = useNavigate()
-
-  const location = useLocation()
 
   const { isAuthenticated, profile } = useAuth()
 
@@ -146,10 +105,9 @@ function Navbar({
   const [categoryStatus, setCategoryStatus] =
     useState('loading')
 
-  const searchValue =
-    new URLSearchParams(location.search).get('q') || ''
-
-  // Load Categories from Database
+  // =========================================
+  // LOAD CATEGORIES FROM DATABASE
+  // =========================================
 
   useEffect(() => {
 
@@ -179,7 +137,6 @@ function Navbar({
         if (!active) return
 
         setLoadedCategories([])
-
         setCategoryStatus('error')
 
       }
@@ -189,14 +146,14 @@ function Navbar({
     loadCategories()
 
     return () => {
-
       active = false
-
     }
 
   }, [categories, isAuthenticated])
 
-  // Active Categories
+  // =========================================
+  // ACTIVE CATEGORIES
+  // =========================================
 
   const activeCategories = (
     Array.isArray(categories)
@@ -206,7 +163,9 @@ function Navbar({
     (category) => category.is_active === true
   )
 
-  // Close Menus When Clicking Outside
+  // =========================================
+  // CLOSE MENUS WHEN CLICKING OUTSIDE
+  // =========================================
 
   useEffect(() => {
 
@@ -218,7 +177,6 @@ function Navbar({
       ) {
 
         setActiveMenu(null)
-
         setMobileMenu(false)
 
       }
@@ -230,7 +188,6 @@ function Navbar({
       if (event.key === 'Escape') {
 
         setActiveMenu(null)
-
         setMobileMenu(false)
 
       }
@@ -263,7 +220,9 @@ function Navbar({
 
   }, [])
 
-  // Toggle Dropdown
+  // =========================================
+  // TOGGLE DROPDOWN
+  // =========================================
 
   function toggleMenu(menu) {
 
@@ -275,52 +234,24 @@ function Navbar({
 
   }
 
-  // Close Navigation Menus
+  // =========================================
+  // CLOSE NAVIGATION MENUS
+  // =========================================
 
   function closeMenus() {
 
     setActiveMenu(null)
-
     setMobileMenu(false)
 
   }
 
-  // Handle Product Search
-
-  function handleSearch(event) {
-
-    event.preventDefault()
-
-    const formData = new FormData(
-      event.currentTarget
-    )
-
-    const search = String(
-      formData.get('search') || ''
-    ).trim()
-
-    const params = new URLSearchParams()
-
-    if (search) {
-      params.set('q', search)
-    }
-
-    navigate(
-      params.toString()
-        ? `/shop?${params.toString()}`
-        : '/shop'
-    )
-
-    closeMenus()
-
-  }
-
-  // Category Links
+  // =========================================
+  // CATEGORY LINKS
+  // =========================================
 
   function renderCategoryLinks() {
 
     return (
-
       <>
 
         <Link
@@ -365,7 +296,6 @@ function Navbar({
         )}
 
       </>
-
     )
 
   }
@@ -377,21 +307,26 @@ function Navbar({
       className="sticky top-0 z-40 border-b border-light-green bg-cream text-primary-green"
     >
 
-      {/* Main Navigation */}
+      {/* =========================================
+          MAIN NAVIGATION
+      ========================================= */}
 
-      <div className="mx-auto flex max-w-screen-2xl items-center justify-between gap-2 sm:gap-4 px-4 py-4 lg:px-8">
+      <div className="mx-auto flex max-w-screen-2xl items-center justify-between gap-2 sm:gap-4 px-4 py-4 lg:px-8 lg:grid lg:grid-cols-[1fr_auto_1fr]">
 
-        {/* Website Logo */}
+        {/* WEBSITE LOGO */}
 
         <Link
           to="/"
           onClick={closeMenus}
-          className="flex shrink-0 items-center gap-2"
+          className="flex min-w-0 items-center gap-2 lg:justify-self-start"
         >
 
-          <Sprout size={30} />
+          <Sprout
+            size={30}
+            className="shrink-0"
+          />
 
-          <span className="text-lg font-bold sm:text-2xl">
+          <span className="truncate text-lg font-bold sm:text-2xl">
 
             {businessName}
 
@@ -399,11 +334,16 @@ function Navbar({
 
         </Link>
 
-        {/* Desktop Navigation */}
+        {/* =========================================
+            DESKTOP NAVIGATION
+        ========================================= */}
 
-        <nav className="hidden items-center gap-6 lg:flex">
+        <nav
+          aria-label="Main navigation"
+          className="hidden items-center justify-center gap-8 lg:flex"
+        >
 
-          {/* Home */}
+          {/* HOME */}
 
           <NavLink
             to="/"
@@ -416,7 +356,7 @@ function Navbar({
 
           </NavLink>
 
-          {/* Shop */}
+          {/* SHOP */}
 
           <NavLink
             to="/shop"
@@ -428,7 +368,7 @@ function Navbar({
 
           </NavLink>
 
-          {/* Categories Dropdown */}
+          {/* CATEGORIES DROPDOWN */}
 
           <div className="relative">
 
@@ -470,20 +410,13 @@ function Navbar({
 
         </nav>
 
-        {/* Desktop Search */}
+        {/* =========================================
+            NAVIGATION ICONS
+        ========================================= */}
 
-        <SearchForm
-          key={`desktop-${location.search}`}
-          handleSearch={handleSearch}
-          searchValue={searchValue}
-          className="hidden max-w-sm flex-1 lg:block"
-        />
+        <div className="flex shrink-0 items-center gap-0.5 sm:gap-2 lg:justify-self-end">
 
-        {/* Navigation Icons */}
-
-        <div className="flex shrink-0 items-center gap-0.5 sm:gap-2">
-
-          {/* Wishlist */}
+          {/* WISHLIST */}
 
           {enabledPages.includes('/wishlist') && (
 
@@ -501,7 +434,7 @@ function Navbar({
 
           )}
 
-          {/* Shopping Cart */}
+          {/* SHOPPING CART */}
 
           {enabledPages.includes('/cart') && (
 
@@ -531,7 +464,9 @@ function Navbar({
 
           )}
 
-          {/* Account Dropdown */}
+          {/* =========================================
+              ACCOUNT DROPDOWN
+          ========================================= */}
 
           <div className="relative">
 
@@ -560,7 +495,7 @@ function Navbar({
 
                   <>
 
-                    {/* Logged-in Customer */}
+                    {/* LOGGED-IN CUSTOMER */}
 
                     <div className="flex items-center gap-3 border-b border-light-green p-4">
 
@@ -588,7 +523,7 @@ function Navbar({
 
                     </div>
 
-                    {/* Account Menu Links */}
+                    {/* ACCOUNT MENU LINKS */}
 
                     <div className="space-y-1 py-2">
 
@@ -636,7 +571,7 @@ function Navbar({
 
                     </div>
 
-                    {/* Sign Out */}
+                    {/* SIGN OUT */}
 
                     <div className="border-t border-light-green pt-2">
 
@@ -667,7 +602,7 @@ function Navbar({
 
                   <>
 
-                    {/* Guest Visitor */}
+                    {/* GUEST VISITOR */}
 
                     <div className="flex items-center gap-3 border-b border-light-green p-4">
 
@@ -695,7 +630,7 @@ function Navbar({
 
                     </div>
 
-                    {/* Guest Authentication Buttons */}
+                    {/* GUEST AUTHENTICATION BUTTONS */}
 
                     <div className="space-y-3 p-3">
 
@@ -733,7 +668,9 @@ function Navbar({
 
           </div>
 
-          {/* Mobile Navigation Button */}
+          {/* =========================================
+              MOBILE NAVIGATION BUTTON
+          ========================================= */}
 
           <button
             type="button"
@@ -761,24 +698,18 @@ function Navbar({
 
       </div>
 
-      {/* Mobile Search */}
-
-      <div className="px-4 pb-4 lg:hidden">
-
-        <SearchForm
-          key={`mobile-${location.search}`}
-          handleSearch={handleSearch}
-          searchValue={searchValue}
-          className="w-full"
-        />
-
-      </div>
-
-      {/* Mobile Navigation Menu */}
+      {/* =========================================
+          MOBILE NAVIGATION MENU
+      ========================================= */}
 
       {mobileMenu && (
 
-        <nav className="max-h-[60vh] overflow-y-auto border-t border-light-green px-4 py-4 lg:hidden">
+        <nav
+          aria-label="Mobile navigation"
+          className="max-h-[60vh] overflow-y-auto border-t border-light-green px-4 py-4 lg:hidden"
+        >
+
+          {/* HOME */}
 
           <Link
             to="/"
@@ -792,6 +723,8 @@ function Navbar({
 
           </Link>
 
+          {/* SHOP */}
+
           <Link
             to="/shop"
             onClick={closeMenus}
@@ -803,6 +736,8 @@ function Navbar({
             Shop
 
           </Link>
+
+          {/* CATEGORIES */}
 
           <h3 className="px-4 pb-2 pt-4 text-sm font-bold">
 
@@ -816,7 +751,9 @@ function Navbar({
 
       )}
 
-      {/* Delivery Coverage */}
+      {/* =========================================
+          DELIVERY COVERAGE
+      ========================================= */}
 
       <div className="flex items-center justify-center gap-2 bg-light-green px-4 py-2 text-xs font-medium sm:text-sm">
 

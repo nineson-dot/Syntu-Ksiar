@@ -11,12 +11,18 @@ import {
   CreditCard,
 } from 'lucide-react'
 
-// Quick navigation links
+// =========================================
+// QUICK NAVIGATION LINKS
+// =========================================
 
 const quickLinks = [
   {
     name: 'Shop',
     path: '/shop',
+  },
+  {
+    name: 'About Us',
+    path: '/about-us',
   },
   {
     name: 'Wishlist',
@@ -32,7 +38,9 @@ const quickLinks = [
   },
 ]
 
-// Customer service links
+// =========================================
+// CUSTOMER SERVICE LINKS
+// =========================================
 
 const customerLinks = [
   {
@@ -53,13 +61,37 @@ const customerLinks = [
   },
 ]
 
-// Validate external social media links
+// =========================================
+// POLICY LINKS
+// =========================================
+
+const legalLinks = [
+  {
+    name: 'Terms of Service',
+    path: '/terms-of-service',
+  },
+  {
+    name: 'Privacy Policy',
+    path: '/privacy-policy',
+  },
+  {
+    name: 'Refund & Cancellation Policy',
+    path: '/refund-policy',
+  },
+  {
+    name: 'Shipping & Delivery Policy',
+    path: '/shipping-policy',
+  },
+]
+
+// =========================================
+// VALIDATE EXTERNAL SOCIAL MEDIA LINKS
+// =========================================
 
 function getValidUrl(value) {
   if (!value) return null
 
   try {
-
     const url = new URL(value)
 
     if (
@@ -70,11 +102,14 @@ function getValidUrl(value) {
     }
 
     return url.href
-
   } catch {
     return null
   }
 }
+
+// =========================================
+// FOOTER COMPONENT
+// =========================================
 
 function Footer({
   businessName = 'Syntu Ksiar',
@@ -87,36 +122,40 @@ function Footer({
 
   const currentYear = new Date().getFullYear()
 
-  // Social media links
+  // =========================================
+  // SOCIAL MEDIA LINKS
+  // =========================================
 
   const socialLinks = [
-  {
-    name: 'Instagram',
-    icon: Camera,
-    url: getValidUrl(instagramUrl),
-  },
-  {
-    name: 'Facebook',
-    icon: Globe,
-    url: getValidUrl(facebookUrl),
-  },
-  {
-    name: 'WhatsApp',
-    icon: MessageCircle,
-    url: getValidUrl(whatsappUrl),
-  },
-].filter((item) => item.url)
+    {
+      name: 'Instagram',
+      icon: Camera,
+      url: getValidUrl(instagramUrl),
+    },
+    {
+      name: 'Facebook',
+      icon: Globe,
+      url: getValidUrl(facebookUrl),
+    },
+    {
+      name: 'WhatsApp',
+      icon: MessageCircle,
+      url: getValidUrl(whatsappUrl),
+    },
+  ].filter((item) => item.url)
 
   return (
     <footer className="bg-primary-green text-cream mt-12">
 
-      {/* Main footer section */}
+      {/* =========================================
+          MAIN FOOTER SECTION
+      ========================================= */}
 
       <div className="max-w-screen-2xl mx-auto px-6 py-12 lg:px-10">
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-10">
 
-          {/* Business information */}
+          {/* BUSINESS INFORMATION */}
 
           <div>
 
@@ -128,7 +167,9 @@ function Footer({
               <Sprout size={32} />
 
               <span className="text-2xl font-bold">
+
                 {businessName}
+
               </span>
 
             </Link>
@@ -140,7 +181,7 @@ function Footer({
 
             </p>
 
-            {/* Social media */}
+            {/* SOCIAL MEDIA */}
 
             {socialLinks.length > 0 && (
 
@@ -174,7 +215,7 @@ function Footer({
 
           </div>
 
-          {/* Quick links */}
+          {/* QUICK LINKS */}
 
           <div>
 
@@ -207,7 +248,7 @@ function Footer({
 
           </div>
 
-          {/* Customer service */}
+          {/* CUSTOMER SERVICE */}
 
           <div>
 
@@ -240,7 +281,7 @@ function Footer({
 
           </div>
 
-          {/* Contact and payment information */}
+          {/* CONTACT AND PAYMENT INFORMATION */}
 
           <div>
 
@@ -252,7 +293,7 @@ function Footer({
 
             <div className="space-y-4">
 
-              {/* Business location */}
+              {/* BUSINESS LOCATION */}
 
               <div className="flex items-start gap-3">
 
@@ -279,7 +320,7 @@ function Footer({
 
               </div>
 
-              {/* Business email */}
+              {/* BUSINESS EMAIL */}
 
               {email && (
 
@@ -299,7 +340,7 @@ function Footer({
 
               )}
 
-              {/* Business telephone */}
+              {/* BUSINESS PHONE */}
 
               {phone && (
 
@@ -321,7 +362,7 @@ function Footer({
 
             </div>
 
-            {/* Payment method */}
+            {/* PAYMENT METHOD */}
 
             <div className="border-t border-cream/20 mt-6 pt-5">
 
@@ -336,7 +377,9 @@ function Footer({
                 <CreditCard size={20} />
 
                 <span className="font-bold">
+
                   UPI
+
                 </span>
 
               </div>
@@ -349,22 +392,51 @@ function Footer({
 
       </div>
 
-      {/* Footer bottom */}
+      {/* =========================================
+          LEGAL AND POLICY LINKS
+      ========================================= */}
 
       <div className="border-t border-cream/20">
 
-        <div className="max-w-screen-2xl mx-auto px-6 py-5 lg:px-10 flex flex-wrap items-center justify-between gap-3">
+        <div className="max-w-screen-2xl mx-auto px-6 py-6 lg:px-10">
 
-          <p className="text-xs sm:text-sm text-cream/70">
+          <nav
+            aria-label="Store policies"
+            className="flex flex-wrap items-center justify-center gap-x-8 gap-y-4"
+          >
+
+            {legalLinks.map((link) => (
+
+              <Link
+                key={link.path}
+                to={link.path}
+                className="text-sm text-cream/80 hover:text-white hover:underline transition text-center"
+              >
+
+                {link.name}
+
+              </Link>
+
+            ))}
+
+          </nav>
+
+        </div>
+
+      </div>
+
+      {/* =========================================
+          COPYRIGHT SECTION
+      ========================================= */}
+
+      <div className="border-t border-cream/10">
+
+        <div className="max-w-screen-2xl mx-auto px-6 py-4 lg:px-10">
+
+          <p className="text-xs sm:text-sm text-cream/70 text-center">
 
             © {currentYear} {businessName}.
             All rights reserved.
-
-          </p>
-
-          <p className="text-xs sm:text-sm text-cream/70">
-
-            Delivery within Meghalaya, India
 
           </p>
 

@@ -46,6 +46,11 @@ import MyOrders from './pages/customer/MyOrders.jsx'
 import TrackOrder from './pages/customer/TrackOrder.jsx'
 import Notifications from './pages/customer/Notifications.jsx'
 import AccountSettings from './pages/customer/AccountSettings.jsx'
+import TermsOfService from './pages/customer/TermsOfService.jsx'
+import PrivacyPolicy from './pages/customer/PrivacyPolicy.jsx'
+import RefundPolicy from './pages/customer/RefundPolicy.jsx'
+import ShippingPolicy from './pages/customer/ShippingPolicy.jsx'
+import AboutUs from './pages/customer/AboutUs.jsx'
 
 // Customer providers
 
@@ -311,7 +316,31 @@ function App() {
       path="/account/settings"
       element={<AccountSettings />}
     />
+{/* Terms of serivce*/}
+   <Route
+  path="/terms-of-service"
+  element={<TermsOfService />}
+  />
+{/*privacy policy*/}
+<Route
+  path="/privacy-policy"
+  element={<PrivacyPolicy />}
+/>
 
+
+<Route
+  path="/refund-policy"
+  element={<RefundPolicy />}
+/>
+
+<Route
+  path="/shipping-policy"
+  element={<ShippingPolicy />}
+/>
+<Route
+  path="/about-us"
+  element={<AboutUs />}
+/>
   </Route>
 
 </Route>

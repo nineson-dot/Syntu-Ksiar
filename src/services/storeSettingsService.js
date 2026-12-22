@@ -171,6 +171,39 @@ export function validateAdminSettingsPayload(payload = {}) {
 }
 
 export const storeSettingsService = {
+    async getPublicStoreContactDetails() {
+
+    const { data, error } = await supabase
+      .rpc('get_public_store_contact_details')
+
+    if (error) {
+
+      throw new Error(
+        `Unable to load contact details: ${error.message}`
+      )
+
+    }
+
+    const row = Array.isArray(data)
+      ? data[0]
+      : data
+
+    if (!row) {
+
+      throw new Error(
+        'Store contact details are not configured.'
+      )
+
+    }
+
+    return {
+      store_name: row.store_name || 'Syntu Ksiar',
+      contact_email: row.contact_email || '',
+      contact_phone: row.contact_phone || '',
+      store_address: row.store_address || '',
+    }
+
+  },
   async getPublicStoreSettings() {
     const { data, error } = await supabase.rpc('get_public_store_settings')
 
