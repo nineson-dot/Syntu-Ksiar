@@ -1,14 +1,109 @@
 import express from 'express'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { existsSync } from 'node:fs'
 import { createSupabaseAdminClient } from './supabaseAdmin.js'
+import {
+  createPaymentOrderRouter,
+} from './payments/paymentOrderRoutes.js'
+
+import {
+  createAdminPaymentRecoveryRouter,
+} from './payments/adminPaymentRecoveryRoutes.js'
+
+import {
+  createPaymentVerificationRouter,
+} from './payments/paymentVerificationRoutes.js'
+
+import {
+  createPaymentWebhookRouter,
+} from './payments/paymentWebhookRoutes.js'
+
+import {
+  createPaymentStatusRouter,
+} from './payments/paymentStatusRoutes.js'
+
+import {
+  createPaymentReconciliationRouter,
+} from './payments/paymentReconciliationRoutes.js'
 
 const app = express()
-const PORT = 3001
 
+const isProduction =
+  process.env.NODE_ENV === 'production'
+
+const PORT = Number(process.env.PORT || 3001)
+
+const HOST = isProduction
+  ? '0.0.0.0'
+  : '127.0.0.1'
+
+const __filename = fileURLToPath(import.meta.url)
+const __dirname = path.dirname(__filename)
+
+const distPath = path.resolve(
+  __dirname,
+  '../dist'
+)
+
+if (
+  !Number.isInteger(PORT) ||
+  PORT < 1 ||
+  PORT > 65535
+) {
+  throw new Error('Invalid server port.')
+}
 const supabaseAdmin = createSupabaseAdminClient()
 
 app.disable('x-powered-by')
+
+// Razorpay webhook must use raw request body
+
+app.use(
+  '/api/payments',
+  createPaymentWebhookRouter({
+    supabaseAdmin,
+  })
+)
+
+// JSON middleware for normal API requests
+
 app.use(express.json({ limit: '16kb' }))
 
+// Payment order creation
+
+app.use(
+  '/api/payments',
+  createPaymentOrderRouter({
+    supabaseAdmin,
+  })
+)
+
+// Payment verification
+
+app.use(
+  '/api/payments',
+  createPaymentVerificationRouter({
+    supabaseAdmin,
+  })
+)
+
+// Payment status
+
+app.use(
+  '/api/payments',
+  createPaymentStatusRouter({
+    supabaseAdmin,
+  })
+)
+
+
+app.use(
+  '/api/payments',
+  createPaymentReconciliationRouter({
+    supabaseAdmin,
+  })
+)
 // Check Backend
 
 app.get('/api/health', (req, res) => {
@@ -202,11 +297,80 @@ app.post('/api/admin/delivery-staff', async (req, res) => {
     })
   }
 })
+app.use(
+  '/api/admin/payments',
+  createAdminPaymentRecoveryRouter({
+    supabaseAdmin,
+  })
+)
 
-// Start Backend
 
-app.listen(PORT, '127.0.0.1', () => {
-  console.log(
-    `Syntu Ksiar backend running at http://127.0.0.1:${PORT}`
+// =========================================
+// HANDLE UNKNOWN API ROUTES
+// =========================================
+
+app.use('/api', (req, res) => {
+  return res.status(404).json({
+    message: 'API endpoint not found.',
+  })
+})
+
+// =========================================
+// SERVE REACT FRONTEND IN PRODUCTION
+// =========================================
+
+if (isProduction) {
+
+  const indexPath = path.join(distPath, 'index.html')
+
+  if (!existsSync(indexPath)) {
+    throw new Error(
+      'Production build not found. Run npm run build first.'
+    )
+  }
+
+  app.use(
+    express.static(distPath, {
+      index: false,
+      dotfiles: 'ignore',
+    })
   )
+
+  // Support React Router page refreshes
+
+  app.get('/{*splat}', (req, res) => {
+
+    if (
+      req.path.startsWith('/assets/') ||
+      path.extname(req.path) ||
+      !req.accepts('html')
+    ) {
+      return res.sendStatus(404)
+    }
+
+    return res.sendFile(indexPath, {
+      headers: {
+        'Cache-Control': 'no-cache',
+      },
+    })
+
+  })
+}
+
+// =========================================
+// START BACKEND
+// =========================================
+
+app.listen(PORT, HOST, () => {
+
+  console.log('Syntu Ksiar server is running')
+
+  console.log(`Port: ${PORT}`)
+
+  console.log(
+    `Environment: ${
+      isProduction ? 'Production' : 'Development'
+    }`
+  )
+
 })

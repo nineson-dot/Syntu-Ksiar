@@ -9,7 +9,9 @@
     "lint": "eslint .",
     "preview": "vite preview",
     "verify:supabase": "node --env-file=.env scripts/verify-supabase.js",
-    "bootstrap:admin": "node --env-file=.env scripts/bootstrap-admin.js"
+    "bootstrap:admin": "node --env-file=.env scripts/bootstrap-admin.js",
+    "start": "node server/index.js",
+    "dev:server": "node --env-file=.env server/index.js"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.120.0",
@@ -17,6 +19,7 @@
     "daisyui": "^5.8.3",
     "express": "^5.3.0",
     "lucide-react": "^1.89.0",
+    "razorpay": "^2.9.9",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "react-router-dom": "^7.18.7",

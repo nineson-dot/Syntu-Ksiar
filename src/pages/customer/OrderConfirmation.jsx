@@ -1,5 +1,7 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
+import { paymentService } from '../../services/paymentService.js'
+import { razorpayCheckoutService } from '../../services/razorpayCheckoutService.js'
 import {
   CheckCircle2,
   Clock,
@@ -34,67 +36,268 @@ function formatDateTime(value) {
   })
 }
 
+// =========================================
+// LOAD ORDER AND PAYMENT INFORMATION
+// =========================================
+
+async function loadConfirmationData(orderId) {
+
+  const order =
+    await orderService.getOrderById(orderId)
+
+  let gatewayPayment = null
+
+  if (
+    order?.latestPayment?.payment_method === 'upi' &&
+    order?.latestPayment?.payment_status === 'pending'
+  ) {
+    try {
+
+      gatewayPayment =
+        await paymentService.getPaymentStatus(orderId)
+
+    } catch {
+
+      // Older orders or disabled payment gateway
+
+      gatewayPayment = null
+    }
+  }
+
+  return {
+    order,
+    gatewayPayment,
+  }
+}
+
+// =========================================
+// ORDER CONFIRMATION
+// =========================================
+
 function OrderConfirmation() {
+
   const { orderId } = useParams()
 
+  return (
+    <OrderConfirmationContent
+      key={orderId}
+      orderId={orderId}
+    />
+  )
+}
+
+function OrderConfirmationContent({ orderId }) {
+
   const [order, setOrder] = useState(null)
+
   const [loading, setLoading] = useState(true)
+
   const [error, setError] = useState('')
 
+  const [gatewayPayment, setGatewayPayment] =
+    useState(null)
+
+  const [paymentAction, setPaymentAction] =
+    useState('')
+
+  const [paymentMessage, setPaymentMessage] =
+    useState('')
+
+  const paymentLockRef = useRef(false)
+
+  // Load Order
+
   useEffect(() => {
+
     let active = true
+
     async function loadOrder() {
+
       try {
-        const data = await orderService.getOrderById(orderId)
+
+        const data =
+          await loadConfirmationData(orderId)
+
         if (active) {
-          setOrder(data)
+          setOrder(data.order)
+          setGatewayPayment(data.gatewayPayment)
           setError('')
         }
+
       } catch (err) {
+
         if (active) {
           setError(
-            err instanceof Error ? err.message : 'Unable to load order receipt.'
+            err instanceof Error
+              ? err.message
+              : 'Unable to load order receipt.'
           )
         }
+
       } finally {
-        if (active) setLoading(false)
+
+        if (active) {
+          setLoading(false)
+        }
       }
     }
+
     loadOrder()
+
     return () => {
       active = false
     }
+
   }, [orderId])
+
+  // Payment Information
+
+  const payment = order?.latestPayment
+
+  const isPaid =
+    payment?.payment_status === 'paid'
+
+  const showPaymentControls =
+    order?.status === 'pending' &&
+    payment?.payment_method === 'upi' &&
+    payment?.payment_status === 'pending'
+
+  const canPay =
+    showPaymentControls &&
+    gatewayPayment?.canPay === true &&
+    gatewayPayment?.gatewayStatus === 'not_created'
+
+  // Start Payment or Refresh Status
+
+  const handlePaymentAction = async (startPayment) => {
+
+    if (paymentLockRef.current) return
+
+    if (startPayment && !canPay) return
+
+    paymentLockRef.current = true
+
+    setPaymentAction(
+      startPayment ? 'paying' : 'checking'
+    )
+
+    setPaymentMessage('')
+
+    try {
+
+     if (startPayment) {
+
+  const result =
+    await razorpayCheckoutService.startUpiPayment(
+      orderId
+    )
+
+  setPaymentMessage(result.message || '')
+
+} else if (
+  ['created', 'paid', 'needs_review'].includes(
+    gatewayPayment?.gatewayStatus
+  )
+) {
+
+  const result =
+    await paymentService.reconcilePayment(
+      orderId
+    )
+
+  setPaymentMessage(result.message || '')
+
+}
+
+    } catch (err) {
+
+      setPaymentMessage(
+        err instanceof Error
+          ? err.message
+          : 'Unable to complete payment.'
+      )
+
+    } finally {
+
+      try {
+
+        // Always reload the actual database status
+
+        const data =
+          await loadConfirmationData(orderId)
+
+        setOrder(data.order)
+
+        setGatewayPayment(data.gatewayPayment)
+
+      } catch {
+
+        setGatewayPayment(null)
+
+        setPaymentMessage(
+          'Unable to refresh payment status. Please check again before making another payment.'
+        )
+
+      } finally {
+
+        paymentLockRef.current = false
+
+        setPaymentAction('')
+      }
+    }
+  }
+
+  // Loading State
 
   if (loading) {
     return (
       <div className="py-24 text-center text-primary-green">
-        <Sprout size={45} className="mx-auto animate-pulse mb-4" />
-        <p className="text-secondary-green">Loading order receipt...</p>
+
+        <Sprout
+          size={45}
+          className="mx-auto animate-pulse mb-4"
+        />
+
+        <p className="text-secondary-green">
+          Loading order receipt...
+        </p>
+
       </div>
     )
   }
+
+  // Error State
 
   if (error || !order) {
     return (
       <div className="max-w-xl mx-auto bg-cream border border-light-green rounded-2xl p-10 text-center space-y-4">
-        <AlertCircle size={48} className="mx-auto text-secondary-green" />
-        <h1 className="text-2xl font-bold">Order Not Found</h1>
+
+        <AlertCircle
+          size={48}
+          className="mx-auto text-secondary-green"
+        />
+
+        <h1 className="text-2xl font-bold">
+          Order Not Found
+        </h1>
+
         <p className="text-sm text-secondary-green">
-          {error || 'We could not locate this order under your account.'}
+
+          {error ||
+            'We could not locate this order under your account.'}
+
         </p>
+
         <Link
-          to="/shop"
+          to="/my-orders"
           className="inline-block bg-primary-green text-cream px-6 py-3 rounded-lg font-semibold"
         >
-          Back to Shop
+          View My Orders
         </Link>
+
       </div>
     )
   }
-
-  const payment = order.latestPayment
-  const isPaid = payment?.payment_status === 'paid'
 
   return (
     <div className="max-w-3xl mx-auto text-primary-green space-y-6">
@@ -204,6 +407,86 @@ function OrderConfirmation() {
         </div>
 
         {/* Delivery & Payment Method Details */}
+        {/* Online UPI Payment */}
+
+{showPaymentControls && (
+
+  <section className="rounded-xl border border-light-green bg-beige p-5 space-y-4 print:hidden">
+
+    <div className="flex items-center gap-2">
+
+      <CreditCard size={22} />
+
+      <h2 className="text-lg font-bold">
+        Complete Your Payment
+      </h2>
+
+    </div>
+
+    <p className="text-sm text-secondary-green">
+
+      {canPay
+        ? 'Complete your order securely using UPI.'
+        : gatewayPayment?.gatewayStatus === 'created' ||
+            gatewayPayment?.gatewayStatus === 'creating' ||
+            gatewayPayment?.gatewayStatus === 'needs_review'
+          ? 'An existing payment attempt requires verification. Please check its status before paying again.'
+          : 'Online payment is currently unavailable for this order.'}
+
+    </p>
+
+    {paymentMessage && (
+
+      <div
+        role="status"
+        className="rounded-lg border border-light-green bg-cream p-3 text-sm"
+      >
+
+        {paymentMessage}
+
+      </div>
+
+    )}
+
+    <div className="flex flex-wrap gap-3">
+
+      <button
+        type="button"
+        disabled={!canPay || Boolean(paymentAction)}
+        onClick={() => handlePaymentAction(true)}
+        className="flex items-center justify-center gap-2 bg-primary-green text-cream px-5 py-3 rounded-lg font-semibold hover:bg-secondary-green transition disabled:opacity-50 disabled:cursor-not-allowed"
+      >
+
+        <CreditCard size={18} />
+
+        {paymentAction === 'paying'
+          ? 'Processing Payment...'
+          : `Pay ${formatMoney(
+              gatewayPayment?.amount ?? order.total_amount
+            )} via UPI`}
+
+      </button>
+
+      <button
+        type="button"
+        disabled={Boolean(paymentAction)}
+        onClick={() => handlePaymentAction(false)}
+        className="flex items-center justify-center gap-2 border border-light-green bg-cream px-5 py-3 rounded-lg font-semibold disabled:opacity-50"
+      >
+
+        <Clock size={18} />
+
+        {paymentAction === 'checking'
+          ? 'Checking Status...'
+          : 'Check Payment Status'}
+
+      </button>
+
+    </div>
+
+  </section>
+
+)}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2">
           <div className="rounded-xl border border-light-green p-4 space-y-1.5">
             <h2 className="font-bold text-sm flex items-center gap-1.5">

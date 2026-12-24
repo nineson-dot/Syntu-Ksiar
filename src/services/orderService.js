@@ -179,6 +179,65 @@ function normalizeOrder(row) {
 }
 
 export const orderService = {
+
+    // =========================================
+  // CREATE ONLINE UPI ORDER
+  // =========================================
+
+  async placeUpiOrderFromCart({
+    addressId,
+    notes = '',
+    idempotencyKey,
+    mode,
+  }) {
+
+    if (!addressId) {
+
+      throw new Error(
+        'Please select a delivery address.'
+      )
+
+    }
+
+    if (!idempotencyKey) {
+
+      throw new Error(
+        'Invalid checkout reference.'
+      )
+
+    }
+
+    if (!['test', 'live'].includes(mode)) {
+
+      throw new Error(
+        'Online payments are currently unavailable.'
+      )
+
+    }
+
+    const { data, error } = await supabase.rpc(
+      'create_upi_order_from_cart',
+      {
+        p_address_id: addressId,
+
+        p_notes: (notes || '').trim() || null,
+
+        p_idempotency_key: idempotencyKey,
+
+        p_expected_mode: mode,
+      }
+    )
+
+    if (error) {
+
+      throw new Error(
+        error.message || 'Unable to create UPI order.'
+      )
+
+    }
+
+    return data
+  },
   /**
    * Places an order atomically on the server via public.create_order_from_cart().
    * Never sends prices or totals from the client.
