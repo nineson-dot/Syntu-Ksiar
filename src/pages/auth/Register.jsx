@@ -5,7 +5,6 @@ import {
   CheckCircle2,
   Eye,
   EyeOff,
-  Sprout,
   UserPlus,
   X,
 } from 'lucide-react'
@@ -135,7 +134,7 @@ function Register() {
 
         <div className="text-center space-y-2">
           <div className="w-14 h-14 mx-auto rounded-2xl bg-primary-green text-cream flex items-center justify-center">
-            <Sprout size={30} />
+
           </div>
           <h1 className="text-2xl sm:text-3xl font-bold text-primary-green">
             Create Account

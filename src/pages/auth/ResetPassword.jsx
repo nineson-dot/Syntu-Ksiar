@@ -5,7 +5,6 @@ import {
   Eye,
   EyeOff,
   KeyRound,
-  Sprout,
 } from 'lucide-react'
 import { authService } from '../../services/authService.js'
 import { evaluatePasswordStrength } from '../../lib/passwordUtils.js'
@@ -100,7 +99,7 @@ function ResetPassword() {
       <div className="w-full max-w-md bg-cream border border-light-green rounded-2xl shadow-sm p-6 sm:p-8 space-y-6">
         <div className="text-center space-y-2">
           <div className="w-14 h-14 mx-auto rounded-2xl bg-primary-green text-cream flex items-center justify-center">
-            <Sprout size={30} />
+
           </div>
           <h1 className="text-2xl sm:text-3xl font-bold text-primary-green">
             Reset Password

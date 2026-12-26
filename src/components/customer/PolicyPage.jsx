@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom'
-import { ArrowLeft, Sprout } from 'lucide-react'
+import { ArrowLeft } from 'lucide-react'
 
 function PolicyPage({
   title,
@@ -26,15 +26,11 @@ function PolicyPage({
 
         <div className="border-b border-primary-green/20 pb-6 mb-8">
 
-          <div className="flex items-center gap-2 mb-4">
-
-            <Sprout size={25} />
-
-            <span className="font-semibold">
-              Syntu Ksiar
-            </span>
-
-          </div>
+          <div className="mb-4">
+  <span className="font-semibold">
+    Syntu Ksiar
+  </span>
+</div>
 
           <h1 className="text-3xl sm:text-4xl font-bold mb-3">
             {title}

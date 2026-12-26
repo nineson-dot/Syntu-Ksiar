@@ -65,7 +65,7 @@ function Login() {
             className="inline-flex items-center gap-1.5 text-xs font-medium text-secondary-green hover:text-primary-green"
           >
             <ArrowLeft size={15} />
-            Back to Storefront
+            Back to Home
           </Link>
         </div>
 

@@ -10,7 +10,6 @@ import {
 } from 'react-router-dom'
 
 import {
-  Sprout,
   Heart,
   ShoppingCart,
   UserRound,
@@ -25,7 +24,6 @@ import {
   X,
   Home,
 } from 'lucide-react'
-
 import { useAuth } from '../../hooks/useAuth.js'
 
 import { categoryService } from '../../services/categoryService.js'
@@ -315,25 +313,17 @@ function Navbar({
 
         {/* WEBSITE LOGO */}
 
-        <Link
-          to="/"
-          onClick={closeMenus}
-          className="flex min-w-0 items-center gap-2 lg:justify-self-start"
-        >
+        {/* WEBSITE LOGO */}
 
-          <Sprout
-            size={30}
-            className="shrink-0"
-          />
-
-          <span className="truncate text-lg font-bold sm:text-2xl">
-
-            {businessName}
-
-          </span>
-
-        </Link>
-
+<Link
+  to="/"
+  onClick={closeMenus}
+  className="flex min-w-0 items-center lg:justify-self-start"
+>
+  <span className="truncate text-lg font-bold sm:text-2xl">
+    {businessName}
+  </span>
+</Link>
         {/* =========================================
             DESKTOP NAVIGATION
         ========================================= */}

@@ -323,6 +323,69 @@ export const orderService = {
     return (data || []).map(normalizeOrder)
   },
 
+
+  // =========================================
+// ADMIN ORDER NOTIFICATION SUMMARY
+// =========================================
+
+async listAdminOrderSummaries() {
+  const pageSize = 100
+  const summaries = new Map()
+
+  let offset = 0
+
+  while (true) {
+    const { data, error } = await supabase
+      .from('orders')
+      .select(`
+        id,
+        order_number,
+        status,
+        created_at,
+        payments (
+          payment_status,
+          created_at
+        )
+      `)
+      .in('status', ['pending', 'confirmed'])
+      .order('created_at', { ascending: false })
+      .order('id', { ascending: true })
+      .range(offset, offset + pageSize - 1)
+
+    if (error) {
+      throw new Error(
+        `Unable to load order summaries: ${error.message}`
+      )
+    }
+
+    const rows = data || []
+
+    for (const order of rows) {
+      const payments = [...(order.payments || [])].sort(
+        (a, b) =>
+          new Date(b.created_at) - new Date(a.created_at)
+      )
+
+      summaries.set(order.id, {
+        id: order.id,
+        order_number: order.order_number,
+        status: order.status,
+        created_at: order.created_at,
+        paymentStatus:
+          payments[0]?.payment_status || 'pending',
+      })
+    }
+
+    if (rows.length < pageSize) {
+      break
+    }
+
+    offset += pageSize
+  }
+
+  return [...summaries.values()]
+},
+
   async updateOrderStatus(orderId, nextStatus, cancelledReason = '') {
     const updates = { status: nextStatus }
     if (nextStatus === 'cancelled' && cancelledReason.trim()) {

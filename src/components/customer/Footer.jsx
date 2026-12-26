@@ -1,7 +1,6 @@
 import { Link } from 'react-router-dom'
 
 import {
-  Sprout,
   MapPin,
   Mail,
   Phone,
@@ -164,7 +163,7 @@ function Footer({
               className="inline-flex items-center gap-3 mb-5"
             >
 
-              <Sprout size={32} />
+
 
               <span className="text-2xl font-bold">
 

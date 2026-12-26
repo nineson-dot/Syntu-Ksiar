@@ -323,7 +323,7 @@ function Home() {
 
     <p className="flex items-center gap-2 text-light-green font-medium mb-5">
 
-      <Sprout size={22} />
+
 
       Welcome to Syntu Ksiar
 

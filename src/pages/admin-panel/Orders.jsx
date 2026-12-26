@@ -1,4 +1,5 @@
 import { useEffect, useState, useRef } from 'react'
+import { useOutletContext } from 'react-router-dom'
 import {
   ShoppingBag,
   Clock,
@@ -181,6 +182,10 @@ function formatStaffOption(staff) {
 // =========================================
 
 function Orders() {
+
+    const { orderRefreshVersion = 0 } =
+    useOutletContext() ?? {}
+
   const { user } = useAuth()
 
   const [orders, setOrders] = useState([])
@@ -271,11 +276,22 @@ function Orders() {
     (staff) => staff.id === selectedStaffId
   )
 
-  // =========================================
-  // LOAD ORDERS
+   // =========================================
+  // LOAD AND AUTOMATICALLY REFRESH ORDERS
   // =========================================
 
+  const pauseOrderRefresh =
+    Boolean(selectedOrder) ||
+    updatingOrder ||
+    assigningDelivery ||
+    recordingPayment
+
   useEffect(() => {
+    // Avoid interrupting the admin while managing
+    // an order or performing an operation.
+
+    if (pauseOrderRefresh) return
+
     let active = true
 
     async function loadOrders() {
@@ -302,12 +318,12 @@ function Orders() {
       }
     }
 
-    loadOrders()
+    void loadOrders()
 
     return () => {
       active = false
     }
-  }, [])
+  }, [orderRefreshVersion, pauseOrderRefresh])
 
   // =========================================
   // LOAD AVAILABLE DELIVERY STAFF

@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { ArrowLeft, CheckCircle2, Mail, Sprout } from 'lucide-react'
+import { ArrowLeft, CheckCircle2, Mail } from 'lucide-react'
 import { authService } from '../../services/authService.js'
 import { validateEmailAddress } from '../../lib/passwordUtils.js'
 
@@ -57,7 +57,7 @@ function ForgotPassword() {
 
         <div className="text-center space-y-2">
           <div className="w-14 h-14 mx-auto rounded-2xl bg-primary-green text-cream flex items-center justify-center">
-            <Sprout size={30} />
+
           </div>
           <h1 className="text-2xl sm:text-3xl font-bold text-primary-green">
             Forgot Password

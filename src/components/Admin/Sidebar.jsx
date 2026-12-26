@@ -26,7 +26,7 @@ const menuItems = [
   { name: 'Settings', icon: Settings, path: '/admin/settings' },
 ]
 
-function Sidebar() {
+function Sidebar({ pendingOrderCount = 0 }) {
   return (
     <aside className="sticky top-0 h-screen w-64 self-start overflow-y-auto bg-primary-green text-white p-5 shrink-0">
 
@@ -58,8 +58,25 @@ function Sidebar() {
               }`
             }
           >
-            <Icon size={20} />
-            {name}
+            <Icon size={20} className="shrink-0" />
+
+            <span className="flex-1">
+              {name}
+            </span>
+
+            {/* Pending order badge */}
+
+            {path === '/admin/orders' && pendingOrderCount > 0 && (
+              <span
+                className="min-w-6 rounded-full bg-red-500 text-white px-2 py-1 text-xs font-bold text-center"
+                title={`${pendingOrderCount} pending or confirmed orders`}
+              >
+                {pendingOrderCount > 99
+                  ? '99+'
+                  : pendingOrderCount}
+              </span>
+            )}
+
           </NavLink>
         ))}
       </nav>
